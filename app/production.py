@@ -21,7 +21,7 @@ from .extensions import db
 from .fields import can_edit, can_view, custom_fields, display, field_required, values_for
 from .menu import module_required
 from .models import (ROLE_BLANK, ROLE_WELD, Assignment, Component, ComponentOperation, ComponentOperationMark, Department,
-                     OpRecord, OrderComment, Product, Project, StationArchive, User, WorkOrder)
+                     OpRecord, Operation, OrderComment, Product, Project, StationArchive, User, WorkOrder)
 from .summary import project_stats
 from .timeutil import now_utc
 
@@ -402,6 +402,90 @@ def laser_sheet_summary(rows):
             seen.setdefault((r["thick"], r["grade"], r["standard"]),
                             {"thick": r["thick"], "grade": r["grade"], "standard": r["standard"]})
     return sorted(seen.values(), key=lambda g: (g["thick"] is None, g["thick"] or 0, g["grade"], g["standard"]))
+
+
+_UID_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"  # без 0/O/1/I — чтобы не путать на наклейке
+
+
+def ensure_uid(comp) -> str:
+    """Индивидуальный номер детали (QR-наклейка): «D-XXXXXXXX», уникален, присваивается один раз и хранится в базе."""
+    import secrets
+
+    if comp.uid:
+        return comp.uid
+    while True:
+        uid = "D-" + "".join(secrets.choice(_UID_ALPHABET) for _ in range(8))
+        if not Component.query.filter_by(uid=uid).first():
+            break
+    comp.uid = uid
+    db.session.commit()
+    return uid
+
+
+def qr_svg(url: str) -> str:
+    """QR-код ссылкой на карточку детали — готовая картинка SVG (пусто, если библиотека segno не установлена)."""
+    try:
+        import segno
+    except ImportError:
+        return ""
+    return segno.make(url, error="m").svg_inline(scale=4, border=1, dark="#000", light="#fff", omitsize=True)
+
+
+@bp.get("/p/<uid>")
+def part_by_uid(uid):
+    """Ссылка из QR-кода: открывает карточку детали по индивидуальному номеру (нужен вход в систему)."""
+    comp = Component.query.filter_by(uid=uid.upper()).first_or_404()
+    return redirect(url_for("prod.part_card", comp_id=comp.id))
+
+
+@bp.get("/part/<int:comp_id>")
+def part_card(comp_id):
+    """«Карточка детали» (образец по gm, 03.12.2026) — только просмотр: чертёж / контур DXF, свойства, маршрут изготовления
+    с отметками, примечание. Открывается значком-глазом в ведомостях. Ничего не меняет."""
+    from .blanks import launched_ids
+    from .menu import _BY_ID, can
+
+    if not current_user.is_authenticated:
+        return redirect(url_for("auth.login", next=request.path))
+    views = ("laser", "lparts", "launch", "rcard", "asm", "extra", "pview", "metal", "proj", "sum") + tuple(
+        k for k in STATIONS_VIEW() if k in _BY_ID)
+    if not (current_user.is_super or any(m in _BY_ID and can(current_user, m) for m in views)):
+        abort(403)
+    comp = db.get_or_404(Component, comp_id)
+    product = comp.product
+    project = product.project
+    if project.id not in launched_ids() and not (current_user.is_super or can(current_user, "launch") or can(current_user, "proj")):
+        abort(403)
+    standard, grade, thick = parse_material(comp.material)
+    length, width = parse_blank(comp.blank)
+    names = {o.code: (o.name_ru or o.name_en or o.code_raw) for o in Operation.query.all()}
+    steps, current = [], None
+    for op in comp.ops_sorted:
+        st = op.state
+        plan = op.qty_plan if op.qty_plan is not None else comp.qty
+        if st != "d" and current is None:
+            current = op.code_raw
+        steps.append({"op": op, "name": names.get(op.code, ""), "state": st, "plan": plan or 0,
+                      "fact": op.qty_fact or ((plan or 0) if st == "d" else 0),
+                      "heat": op.record.heat_no if op.record else "", "note": op.record.comment if op.record else ""})
+    done = sum(1 for x in steps if x["state"] == "d")
+    back = request.args.get("back") or ""
+    if not back.startswith("/") or back.startswith("//"):
+        back = url_for("prod.laser", project=project.id)
+    from flask import current_app
+
+    uid = ensure_uid(comp)
+    base = (current_app.config.get("BASE_URL") or request.host_url).rstrip("/")
+    link = f"{base}/p/{uid}"
+    return render_template("part_card.html", uid=uid, qr=qr_svg(link), link=link, comp=comp, product=product, project=project, standard=standard, grade=grade,
+                           thick=thick, length=length, width=width, steps=steps, current=current or "—", done=done,
+                           back=back, dxf=getattr(comp, "dxf", None))
+
+
+def STATIONS_VIEW():
+    from .blanks import STATIONS
+
+    return list(STATIONS)
 
 
 @bp.get("/laser")

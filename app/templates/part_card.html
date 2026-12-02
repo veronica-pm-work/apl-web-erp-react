@@ -1,0 +1,73 @@
+{% extends "layout.html" %}
+{# «Карточка детали» — образец по gm (03.12.2026), только просмотр. Открывается значком-глазом в ведомостях. #}
+{% block title %}{{ comp.code }} · Карточка детали · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{{ back }}">← К ведомости</a></div>
+<div class="pc-head">
+  <div>
+    <div class="mu sm">{{ project.number }} · Nr {{ comp.nr }}{% if comp.level is not none %} · уровень {{ comp.level }}{% endif %}{% if comp.ctype %} · {{ comp.ctype }}{% endif %}</div>
+    <h1>{{ comp.code }}{% if comp.name %} — {{ comp.name }}{% endif %}</h1>
+  </div>
+  <div class="pc-qty mono">{{ done }} из {{ steps|length }} <span class="mu">операций</span>{% if comp.qty %} · {{ comp.qty|qty }} шт.{% endif %}</div>
+</div>
+
+<div class="pc-grid">
+  <section class="pc-card">
+    <div class="pc-title">{% if dxf and dxf.svg and not dxf.error %}Контур DXF{% else %}Контур не загружен{% endif %}</div>
+    <div class="pc-pic">
+      {% if dxf and dxf.svg and not dxf.error %}{{ dxf.svg|safe }}
+      {% else %}<div class="empty">Файла DXF нет. Его загружают в «Лазер: детали (DXF)».</div>{% endif %}
+    </div>
+    {% if dxf and not dxf.error and dxf.cut_len %}
+    <div class="pc-meta">
+      <div><i>Длина реза</i><b class="mono">{{ (dxf.cut_len / 1000)|round(2) }} м</b></div>
+      <div><i>Пробивок</i><b class="mono">{{ dxf.pierces }}</b></div>
+      <div><i>Габарит</i><b class="mono">{{ dxf.bbox_w|round|int }} × {{ dxf.bbox_h|round|int }} мм</b></div>
+    </div>{% endif %}
+    <dl class="pc-props">
+      <div><dt>Материал</dt><dd>{{ grade or comp.material or '—' }}</dd></div>
+      <div><dt>Стандарт</dt><dd>{{ standard or '—' }}</dd></div>
+      <div><dt>Толщина</dt><dd class="mono">{% if thick is not none %}{{ thick|qty }} мм{% else %}—{% endif %}</dd></div>
+      <div><dt>Заготовка</dt><dd class="mono">{% if length is number %}{{ length|qty }}{% if width is number %} × {{ width|qty }}{% endif %} мм{% else %}{{ length or '—' }}{% endif %}</dd></div>
+      <div><dt>Масса</dt><dd class="mono">{% if comp.weight %}{{ comp.weight|qty }} кг{% else %}—{% endif %}</dd></div>
+      <div><dt>Сейчас на</dt><dd class="cur">{{ current }}</dd></div>
+    </dl>
+    <div class="pc-label-row">
+      <div class="pc-label" id="pc-label">
+        <div class="pc-qr">{% if qr %}{{ qr|safe }}{% else %}<span class="mu sm">QR недоступен</span>{% endif %}</div>
+        <div class="pc-lt">
+          <b class="mono">{{ uid }}</b>
+          <span class="mono">{{ comp.code }}</span>
+          <span>{{ project.number }} · Nr {{ comp.nr }}</span>
+        </div>
+      </div>
+      <div class="pc-lact">
+        <button type="button" class="btn sec" onclick="window.print()">Печать наклейки</button>
+        <span class="mu sm">Индивидуальный номер детали хранится в базе. Сканер откроет эту карточку.</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="pc-card">
+    <h2 class="pc-title">Маршрут изготовления</h2>
+    <ol class="pc-route">
+      {% for x in steps %}{% set o = x.op %}
+      <li class="{{ 'done' if x.state == 'd' }}">
+        <div>
+          <div><b class="mono">{{ o.code_raw }}</b> <span>{{ x.name }}</span></div>
+          <div class="mu sm">
+            {%- if x.state == 'd' %}Выполнено{% if o.done_by %} · {{ o.done_by.display_name }}{% elif o.fact_worker %} · {{ o.fact_worker }}{% endif %}{% if o.done_at %} · {{ o.done_at|dt }}{% endif %}
+            {%- elif x.state == 'p' %}В работе{% else %}Ожидает{% endif %}
+            {%- if x.heat %} · плавка {{ x.heat }}{% endif %}
+          </div>
+          {% if x.note %}<div class="sm">{{ x.note }}</div>{% endif %}
+        </div>
+        <span class="mono pc-n">{{ x.fact|qty }} / {{ x.plan|qty }}</span>
+      </li>
+      {% else %}<li><span class="mu">Маршрут не загружен.</span></li>{% endfor %}
+    </ol>
+    {% if comp.mat_note or comp.note %}<div class="pc-note"><i>Примечание</i> {{ comp.mat_note }}{{ ' · ' if comp.mat_note and comp.note }}{{ comp.note }}</div>{% endif %}
+  </section>
+</div>
+{% endblock %}

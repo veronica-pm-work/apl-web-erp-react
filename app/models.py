@@ -862,6 +862,7 @@ class Component(db.Model):
     serials = db.Column(db.String(200), default="")
     cert = db.Column(db.String(200), default="")
     ctype = db.Column(db.String(64), default="")                # Тип: 04 Detailid, 06 Sborka, 01 Tooraine…
+    uid = db.Column(db.String(16), unique=True, index=True)       # индивидуальный номер детали для QR-наклейки (03.12.2026)
     row_order = db.Column(db.Integer, default=0, nullable=False)
 
     product = db.relationship("Product", back_populates="components")

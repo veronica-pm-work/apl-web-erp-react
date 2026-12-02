@@ -106,7 +106,7 @@
 <div class="tw scroll">
 <table class="lz sheet">
   <thead><tr><th class="nn" title="№ позиции по маршрутной карте (МК)">№</th><th>№ чертежа</th><th>Стандарт</th><th>Материал</th><th>Толщина</th><th>Длина</th><th>Ширина</th>
-    <th>Кол-во</th><th>Следующая операция</th><th>Примечание</th>{% if show_heat %}<th>Номер плавки</th>{% endif %}
+    <th>Кол-во</th><th title="Следующая операция по маршруту">Далее</th><th>Примечание</th>{% if show_heat %}<th>Номер плавки</th>{% endif %}
     {{ cf_head(cfields) }}<th class="act-h">Вырезано / отметка</th></tr></thead>
   <tbody>
   {% for r in rows %}{% set op = r.op %}
@@ -119,7 +119,7 @@
       {% for v in (r.length, r.width) %}{% if v is number %}<td class="nowrap">{{ v|qty }}</td>{% else %}<td class="txt">{{ v or '' }}</td>{% endif %}{% endfor %}
       <td class="c"><b>{{ r.plan|qty }}</b></td>
       <td>{% if r.next %}<span class="opc">{{ r.next }}</span>{% endif %}</td>
-      <td class="mu sm">{{ r.note }}</td>
+      <td class="mu sm nt" title="{{ r.note }}">{{ r.note }}</td>
       {% if show_heat %}<td class="nowrap">
         {% if edit_heat %}
         <form method="post" action="{{ url_for('prod.laser_heat', op_id=op.id) }}" class="inl">
@@ -147,6 +147,7 @@
                    aria-label="Сколько вырезано {{ r.comp.code }}">
             <button class="btn bsm">Отметить</button>
           </form>{% endif %}
+          <a class="ic-b eye" href="{{ url_for('prod.part_card', comp_id=r.comp.id, back=request.full_path.rstrip('?')) }}" title="Открыть карточку детали" aria-label="Карточка детали {{ r.comp.code }}"></a>
         </div>
       </td>
     </tr>

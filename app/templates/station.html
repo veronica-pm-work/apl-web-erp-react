@@ -159,6 +159,7 @@
             <button class="btn bsm">Отметить</button>
           </form>{% endif %}
           {% if st.comment and r.comment and not edit_cut %}<div class="mu sm" title="Комментарий работника">💬 {{ r.comment }}</div>{% endif %}
+          <a class="ic-b eye" href="{{ url_for('prod.part_card', comp_id=r.comp.id, back=request.full_path.rstrip('?')) }}" title="Открыть карточку детали" aria-label="Карточка детали {{ r.comp.code }}"></a>
         </div>
       </td>
     </tr>

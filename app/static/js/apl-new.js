@@ -31,6 +31,28 @@
       top.insertBefore(pb, sp.nextSibling);
       top.insertBefore(tb, pb.nextSibling);
     }
+    // кнопки с символом в начале («⬇ Excel», «⇪ Плавки», «⟳ …») — вместо символа маленький значок, как в gm
+    var GL = { "⬇": "dl", "⇪": "up", "⟳": "refresh", "✓": "check", "＋": "plus", "+": "plus", "✎": "edit", "→": "arrow" };
+    Array.prototype.forEach.call(document.querySelectorAll("a.btn, button.btn, label.btn"), function (el) {
+      var n = el.firstChild; if (!n || n.nodeType !== 3) return;
+      var t = n.nodeValue.replace(/^\s+/, ""), g = t.charAt(0); if (!GL[g] || t.length < 3 || t.charAt(1) !== " ") return;
+      n.nodeValue = t.slice(2); var i = document.createElement("i"); i.className = "gi"; i.style.setProperty("--ic", "var(--i-" + GL[g] + ")"); el.insertBefore(i, n);
+    });
+    // меньше текста: длинные пояснения прячутся за кнопкой «ⓘ» (текст остаётся, раскрывается по щелчку)
+    var mkInfo = function (el, label, inline) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "info-b" + (inline ? " in" : ""); b.setAttribute("aria-expanded", "false");
+      b.textContent = label; el.classList.add("info-body"); el.hidden = true;
+      b.onclick = function () { var open = el.hidden; el.hidden = !open; b.setAttribute("aria-expanded", String(open)); b.classList.toggle("on", open); };
+      el.parentNode.insertBefore(b, el); return b;
+    };
+    Array.prototype.forEach.call(document.querySelectorAll(".pg h1 + span.mu, .ord-head h1 + span.mu, h1 + span.mu"), function (el) {
+      if (el.textContent.trim().length > 38 && !el.querySelector("a,button,input,select")) mkInfo(el, "ⓘ", true);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("p.mu, p.hint, .note, div.mu.sm, p.sm"), function (el) {
+      if (el.classList.contains("keep") || el.classList.contains("warn-t") || el.classList.contains("tm-empty") || el.classList.contains("info-body")) return;
+      if (el.closest("table,form,details,.flash,.tw,.info-body,.empty") || el.querySelector("a,button,input,select,textarea")) return;
+      if (el.textContent.trim().length > 110) mkInfo(el, "ⓘ Пояснение", false);
+    });
     // телефон: нижняя панель из первых разделов меню этой роли + «Меню» (как в gm)
     var side = document.getElementById("side");
     if (side && !document.querySelector(".bnav")) {
@@ -85,7 +107,9 @@
       var sw = document.createElement("label"); sw.className = "srch";
       var si = document.createElement("input"); si.type = "search"; si.placeholder = "Чертёж, деталь, материал…"; si.setAttribute("aria-label", "Поиск по ведомости");
       si.oninput = function () { fs.q = si.value.trim().toLowerCase(); apply(); }; sw.appendChild(si);
-      row1.appendChild(seg); row1.appendChild(sw); tools.appendChild(row1);
+      var rt = document.createElement("div"); rt.className = "lz-right"; rt.appendChild(sw);
+      var matLink = document.querySelector(".stat-pills a.sp-i"); if (matLink) { matLink.classList.add("btn", "sec"); matLink.classList.remove("sp-i"); rt.appendChild(matLink); }
+      row1.appendChild(seg); row1.appendChild(rt); tools.appendChild(row1);
       var keys = Object.keys(vals).sort(function (a, b) { return parseFloat(a) - parseFloat(b); });
       if (keys.length > 1) {
         var bar = document.createElement("div"); bar.className = "th-bar"; bar.setAttribute("role", "group"); bar.setAttribute("aria-label", "Толщина листа");

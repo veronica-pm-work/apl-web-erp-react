@@ -9,6 +9,7 @@ xlrd>=2.0         # чтение старого Excel .xls (журнал WPS п�
 pdfplumber>=0.11     # чтение PDF «Traceability List» (вместе с ним ставится pypdfium2)
 pypdfium2>=4.0
 ezdxf>=1.1         # DXF деталей в «Лазерной резке»: длина реза, пробивки, картинка (app/dxf_view.py)
+segno>=1.6        # QR-код на карточке детали (наклейка для логистики), app/production.py
 python-dotenv>=1.0
 tzdata            # база часовых поясов (нужна на Windows для Europe/Tallinn)
 waitress>=3.0     # production-сервер (работает и на Windows, и на Linux)
