@@ -31,6 +31,25 @@
       top.insertBefore(pb, sp.nextSibling);
       top.insertBefore(tb, pb.nextSibling);
     }
+    // телефон: нижняя панель из первых разделов меню этой роли + «Меню» (как в gm)
+    var side = document.getElementById("side");
+    if (side && !document.querySelector(".bnav")) {
+      var links = Array.prototype.filter.call(side.querySelectorAll("a.it"), function (a) { return !a.classList.contains("sub"); }).slice(0, 4);
+      if (links.length) {
+        var nav = document.createElement("nav"); nav.className = "bnav"; nav.setAttribute("aria-label", "Быстрая навигация");
+        links.forEach(function (a) {
+          var l = document.createElement("a"); l.href = a.getAttribute("href");
+          var ic = getComputedStyle(a).getPropertyValue("--ic"); if (ic) l.style.setProperty("--ic", ic.trim());
+          if (a.classList.contains("on") || a.getAttribute("aria-current")) l.className = "on";
+          var t = a.querySelector(".t"), sp = document.createElement("span"); sp.textContent = t ? t.textContent : a.textContent.trim();
+          l.appendChild(sp); nav.appendChild(l);
+        });
+        var mb = document.createElement("button"); mb.type = "button"; mb.innerHTML = "<span>Меню</span>";
+        mb.style.setProperty("--ic", getComputedStyle(document.documentElement).getPropertyValue("--i-list"));
+        mb.onclick = function () { side.classList.toggle("open"); }; nav.appendChild(mb);
+        document.body.appendChild(nav);
+      }
+    }
     // «Лазерная резка»: панель как в gm — статус (сегментами), поиск, толщина листа (только показ строк)
     var lz = Array.prototype.slice.call(document.querySelectorAll("table.lz.sheet")).filter(function (t) {
       return t.tHead && Array.prototype.some.call(t.tHead.rows[0].cells, function (c) { return c.textContent.trim() === "Вырезано / отметка"; });

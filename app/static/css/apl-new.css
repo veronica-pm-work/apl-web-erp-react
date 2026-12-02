@@ -142,3 +142,63 @@ td{border-bottom:1px solid color-mix(in srgb,var(--bd) 55%,transparent)}
 th.nn{width:44px;min-width:44px;text-align:center;white-space:nowrap}
 table.lz td input[type=number],table.lz .mk input[type=number]{min-height:36px;width:56px;border-radius:var(--r-btn);text-align:center}
 .mk .chip{border-radius:var(--r-btn)}
+
+/* ===== вторая сверка с gm (03.12.2026): полный набор правил, см. docs/DESIGN_GM.md ===== */
+body{font-size:14px}
+td,.tw td{font-size:14px}
+/* обычная кнопка — белая, тёмный текст; синяя только главная */
+.btn.sec,a.btn.sec,label.btn.sec{background:var(--bg);border:1px solid var(--bd);color:var(--tx);font-weight:600}
+.btn.sec:hover:not(:disabled){background:var(--hv)}
+.btn:not(.sec):not(.dg):not(.ghost){background:var(--pr);color:var(--prt);border:1px solid var(--pr)}
+.btn:disabled,.btn[disabled]{opacity:.5;cursor:not-allowed}
+.btn.dg,a.btn.dg{background:var(--bg);color:var(--rt);border:1px solid color-mix(in srgb,var(--rt) 35%,var(--bd))}
+.btn.dg:hover:not(:disabled){background:var(--rb)}
+/* ссылки: подчёркивание только при наведении; «удалить» — мелкий красный */
+a{text-decoration:none;font-weight:500}
+a:hover{text-decoration:underline}
+a.btn,a.it,a.fl,a.ib,.side a,.top a{text-decoration:none}
+a.btn:hover,a.it:hover,a.fl:hover{text-decoration:none}
+.lnk{text-decoration:none;font-size:13px;font-weight:500}
+.lnk:hover{text-decoration:underline}
+/* поля: серый фон (светлая тема), подпись над полем — мелкая серая */
+select,input[type=number],input[type=text],input[type=date],input[type=search],input[type=password],input[type=time],input[type=email],textarea{background:var(--bg2);border:1px solid var(--bd);border-radius:var(--r-chip)}
+select,input[type=number],input[type=text],input[type=date],input[type=search],input[type=password],input[type=time],input[type=email]{min-height:40px;font-size:14px}
+:root[data-theme=dark] select,:root[data-theme=dark] input,:root[data-theme=dark] textarea{background:var(--page)}
+label>span.mu,.fld>label,label.lab{font-size:12px;font-weight:500;color:var(--mu)}
+/* таблицы: готовая строка и строка с браком — едва заметной заливкой; число справа — серым моно */
+tr.done td{background:color-mix(in srgb,var(--db) 40%,var(--bg))}
+tr.bad td,tr.defect td{background:color-mix(in srgb,var(--rb) 40%,var(--bg))}
+.n,.side .n{font-family:var(--fm);font-size:12px;color:var(--mu)}
+/* статусы — цветной текст с галочкой, без залитой плашки */
+.chip.s-d{background:transparent;color:var(--dt);font-weight:600;padding:0}
+.chip.s-p,.chip.s-w{background:transparent;color:var(--mu);font-weight:600;padding:0}
+.chip.s-p{color:var(--pr)}
+/* подсказки и сообщения — белая карточка, мелкий серый текст */
+.note,.flash{border-radius:var(--r-btn);font-size:13px}
+.note{background:var(--bg);border:1px solid var(--bd);color:var(--mu)}
+.flash{border:1px solid transparent}
+.flash.success{background:var(--db);color:var(--dt)}.flash.danger{background:var(--rb);color:var(--rt)}.flash.warning{background:var(--pb);color:var(--pt)}
+h2{font-size:15px;font-weight:600;margin:20px 0 8px}
+/* полосы прогресса — тонкие 8 px */
+.ld-bar{height:8px;border-radius:999px}
+/* нижняя панель на телефоне */
+.bnav{display:none}
+@media (max-width:760px){
+  .bnav{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:35;height:56px;background:var(--bg);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom,0px)}
+  .bnav a,.bnav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:0;background:none;color:var(--mu);font:inherit;font-size:11px;font-weight:500;line-height:1;text-decoration:none;cursor:pointer;min-width:0;padding:0 2px}
+  .bnav a::before,.bnav button::before{content:"";width:20px;height:20px;background:currentColor;-webkit-mask:var(--ic,var(--i-dot)) center/contain no-repeat;mask:var(--ic,var(--i-dot)) center/contain no-repeat}
+  .bnav a.on{color:var(--pr);font-weight:600}
+  .bnav span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  body{padding-bottom:64px}
+  .btn,.fl,.ib{min-height:40px}
+}
+@media print{.bnav{display:none}}
+
+/* перебиваем «овальные» фильтры старого слоя apl.css: всё — сегменты и чипы gm */
+.seg,.ord-bar .seg,.ptools .seg{display:inline-flex;flex-wrap:nowrap;gap:4px}
+.stat-pills .sp-i,.ord-bar .seg .fl,.seg .fl,.seg.small .fl{border-radius:var(--r-btn);min-height:34px;padding:0 12px;font-size:13px}
+.seg .fl,.ord-bar .seg .fl,.seg.small .fl{border:0;background:transparent;color:var(--mu);font-weight:600}
+.seg .fl.on,.ord-bar .seg .fl.on,.seg.small .fl.on{background:var(--bg);color:var(--tx);box-shadow:0 1px 2px rgba(15,23,42,.12);border:0}
+.seg .fl:hover{border:0}
+.stat-pills a.sp-i:hover,.stat-pills button.sp-i:hover{border-color:var(--pr)}
+.lnk{text-decoration:none!important}.lnk:hover{text-decoration:underline!important}
