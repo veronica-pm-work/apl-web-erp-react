@@ -31,6 +31,35 @@
       top.insertBefore(pb, sp.nextSibling);
       top.insertBefore(tb, pb.nextSibling);
     }
+    // «Лазерная резка»: фильтр по толщине листа — «Все толщины» / «3 мм» / «6 мм»… (как в gm; только показ, данные не меняются)
+    var lz = Array.prototype.slice.call(document.querySelectorAll("table.lz.sheet")).filter(function (t) {
+      return t.tHead && Array.prototype.some.call(t.tHead.rows[0].cells, function (c) { return c.textContent.trim() === "Вырезано / отметка"; });
+    })[0];
+    if (lz) {
+      var ti = -1;
+      Array.prototype.forEach.call(lz.tHead.rows[0].cells, function (c, i) { if (c.textContent.trim() === "Толщина") ti = i; });
+      var rowsT = Array.prototype.slice.call(lz.tBodies[0].rows), vals = {};
+      if (ti >= 0) rowsT.forEach(function (r) {
+        var c = r.cells[ti], v = c ? c.textContent.trim().replace(",", ".") : "";
+        r.setAttribute("data-th", v); if (v) vals[v] = (vals[v] || 0) + 1;
+      });
+      var keys = Object.keys(vals).sort(function (a, b) { return parseFloat(a) - parseFloat(b); });
+      if (keys.length > 1) {
+        var bar = document.createElement("div"); bar.className = "th-bar"; bar.setAttribute("role", "group"); bar.setAttribute("aria-label", "Толщина листа");
+        var mk = function (label, key, title) {
+          var b = document.createElement("button"); b.type = "button"; b.className = "fl"; b.textContent = label; b.title = title;
+          b.onclick = function () {
+            Array.prototype.forEach.call(bar.children, function (x) { x.classList.toggle("on", x === b); });
+            rowsT.forEach(function (r) { r.hidden = key !== "" && r.getAttribute("data-th") !== key; });
+          };
+          bar.appendChild(b); return b;
+        };
+        mk("Все толщины", "", "Все детали списком").classList.add("on");
+        keys.forEach(function (k) { mk(k.replace(".", ",") + " мм", k, "Деталей: " + vals[k]); });
+        var host = lz.closest(".tw") || lz;
+        host.parentNode.insertBefore(bar, host);
+      }
+    }
     // комментарии: значок с подсказкой; щелчок открывает поле / текст. Поле остаётся в форме — отправка прежняя
     function icon(box, getText, onOpen) {
       var b = document.createElement("button");

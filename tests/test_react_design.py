@@ -12,3 +12,17 @@ def test_new_design_layer_linked_and_served(app):
     assert "hide-pics" in css and "IBM Plex Mono" in css and '[data-theme=dark]' in css
     js = c.get("/static/js/apl-new.js").data.decode()
     assert "apl.theme" in js and "Картинки: " in js and "cm-b" in js
+
+
+def test_laser_thickness_filter_and_short_number_header(app):
+    from tests.conftest import launch
+    from tests.test_blanks import make_project
+    from tests.test_laser import add_user
+
+    p = make_project()
+    launch(p)
+    add_user("mst", "blank")
+    page = login(app, "mst").get(f"/laser?project={p.id}").data.decode()
+    assert '<th class="nn" title="№ позиции по маршрутной карте (МК)">№</th>' in page
+    js = app.test_client().get("/static/js/apl-new.js").data.decode()
+    assert "Все толщины" in js and "th-bar" in js

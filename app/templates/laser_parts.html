@@ -50,7 +50,7 @@
 <div class="tw scroll">
 <table class="lz sheet">
   <thead><tr>{% if n_dxf %}<th class="c" title="Отметить для «⬇ DXF для станка»">⬇</th>{% endif %}
-    <th>№ поз. по МК</th><th>№ чертежа</th><th>Деталь</th><th>Длина реза</th><th>Пробивок</th><th>Габарит, мм</th>
+    <th class="nn" title="№ позиции по маршрутной карте (МК)">№</th><th>№ чертежа</th><th>Деталь</th><th>Длина реза</th><th>Пробивок</th><th>Габарит, мм</th>
     <th>Материал</th><th>Толщина</th><th>Кол-во</th><th>Состояние</th></tr></thead>
   <tbody>
   {% for r in rows %}{% set op, dx = r.op, r.comp.dxf %}

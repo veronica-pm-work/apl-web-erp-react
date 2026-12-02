@@ -107,7 +107,7 @@
 {% elif rows %}
 <div class="tw scroll">
 <table class="lz sheet">
-  <thead><tr>{% for key, label in columns %}<th>{{ label }}</th>{% endfor %}
+  <thead><tr>{% for key, label in columns %}{% if label == '№ поз. по МК' %}<th class="nn" title="{{ label }}">№</th>{% else %}<th>{{ label }}</th>{% endif %}{% endfor %}
     {% if show_heat %}<th title="{{ 'Подставляется из резки этой позиции (ЛР, ТЛ, пила, плазма, ножницы)' if st.heat_auto else 'Вносится при резке' }}">Номер плавки</th>{% endif %}
     {{ cf_head(cfields) }}<th class="act-h">{{ st.verb }} / отметка</th></tr></thead>
   <tbody>

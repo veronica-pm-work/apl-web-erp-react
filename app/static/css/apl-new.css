@@ -20,14 +20,14 @@
 
 /* ===== шрифты и размеры ===== */
 :root{--fs:"Plus Jakarta Sans","Segoe UI",system-ui,-apple-system,Arial,sans-serif;--fm:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--radius:8px;
---bg2:#f6f7f9;--hv:#e8ebef}
-body{font-family:var(--fs);font-size:15px;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+--bg2:#f6f7f9;--hv:#eef1f5;--page:#f3f5f8}
+body{background:var(--page);font-family:var(--fs);font-size:15px;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
 select,button,input,textarea{font-family:inherit}
 h1{font-size:24px;letter-spacing:-.01em;font-weight:700}
 .nr,td.dr,.dr,code,kbd,.mono,.heat,input[name=heat],input[name=heat_no]{font-family:var(--fm);font-variant-numeric:tabular-nums}
 
 /* ===== верхняя полоса ===== */
-.top{background:var(--bg);gap:8px 12px;min-height:56px;padding:8px 20px}
+.top{background:var(--bg);border-bottom:1px solid var(--bd);gap:8px 12px;min-height:56px;padding:8px 20px}
 .top>b{font-size:17px;font-weight:700;letter-spacing:-.01em}
 .top .who{font-size:14px;color:var(--mu)}
 .top .who b{color:var(--tx);font-weight:600}
@@ -41,9 +41,9 @@ html[data-theme=dark] #theme-b{--ic:var(--i-sun)}
 html.hide-pics #pics-b{--ic:var(--i-eyeoff)}
 #pics-b[hidden]{display:none}
 
-/* ===== меню слева: серое, группы мелким серым, пункты с иконками ===== */
-.side{background:var(--bg2);padding:10px 10px 28px}
-.sh{padding:16px 10px 6px;font-size:12px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;color:var(--mu)}
+/* ===== меню слева: белое на сером фоне страницы (как в gm), группы мелким серым, пункты с иконками ===== */
+.side{background:var(--bg);border-right:1px solid var(--bd);padding:10px 10px 28px}
+.sh{padding:14px 10px 4px;font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--mu);opacity:.9}
 .it{border-radius:var(--radius);min-height:42px;font-size:15px;gap:10px;transition:background .12s}
 .it:hover{background:var(--hv)}
 .side .it::before{content:"";flex:0 0 18px;width:18px;height:18px;background:currentColor;opacity:.75;
@@ -93,8 +93,16 @@ html.hide-pics .dxf-c details,html.hide-pics .dxf-c svg,html.hide-pics [data-pic
 [hidden].cm-h,.cm-h[hidden]{display:none!important}
 
 /* ===== тёмная тема (как в gm: сланец) ===== */
-:root[data-theme=dark]{--bg:#0b1220;--bg2:#111a2e;--hv:#1a2740;--tx:#e2e8f0;--mu:#94a3b8;--bd:#25324a;--wb:#1c2a42;--wt:#cbd5e1}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0b1220;--bg2:#111a2e;--hv:#1a2740;--tx:#e2e8f0;--mu:#94a3b8;--bd:#25324a;--wb:#1c2a42;--wt:#cbd5e1}}
+:root[data-theme=dark]{--bg:#0f172a;--page:#060b16;--bg2:#131d33;--hv:#1a2740;--tx:#e2e8f0;--mu:#94a3b8;--bd:#25324a;--wb:#1c2a42;--wt:#cbd5e1}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f172a;--page:#060b16;--bg2:#131d33;--hv:#1a2740;--tx:#e2e8f0;--mu:#94a3b8;--bd:#25324a;--wb:#1c2a42;--wt:#cbd5e1}}
 
 /* закреплённый столбец таблиц: шапка в цвет остальной шапки */
 table.mk thead .stk,table.lz thead .stk,table.asm thead .stk{background:var(--bg)}
+
+/* фильтр по толщине (лазерная резка) */
+.th-bar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.th-bar .fl{min-height:36px;padding:0 14px;font-weight:500;font-variant-numeric:tabular-nums}
+.th-bar .fl.on{font-weight:700}
+
+/* колонка «№» (номер позиции по МК): узкая, одной строкой */
+th.nn{width:44px;min-width:44px;text-align:center;white-space:nowrap}
