@@ -31,7 +31,7 @@
       top.insertBefore(pb, sp.nextSibling);
       top.insertBefore(tb, pb.nextSibling);
     }
-    // «Лазерная резка»: фильтр по толщине листа — «Все толщины» / «3 мм» / «6 мм»… (как в gm; только показ, данные не меняются)
+    // «Лазерная резка»: панель как в gm — статус (сегментами), поиск, толщина листа (только показ строк)
     var lz = Array.prototype.slice.call(document.querySelectorAll("table.lz.sheet")).filter(function (t) {
       return t.tHead && Array.prototype.some.call(t.tHead.rows[0].cells, function (c) { return c.textContent.trim() === "Вырезано / отметка"; });
     })[0];
@@ -39,26 +39,42 @@
       var ti = -1;
       Array.prototype.forEach.call(lz.tHead.rows[0].cells, function (c, i) { if (c.textContent.trim() === "Толщина") ti = i; });
       var rowsT = Array.prototype.slice.call(lz.tBodies[0].rows), vals = {};
-      if (ti >= 0) rowsT.forEach(function (r) {
-        var c = r.cells[ti], v = c ? c.textContent.trim().replace(",", ".") : "";
+      rowsT.forEach(function (r) {
+        var c = ti >= 0 ? r.cells[ti] : null, v = c ? c.textContent.trim().replace(",", ".") : "";
         r.setAttribute("data-th", v); if (v) vals[v] = (vals[v] || 0) + 1;
+        var st = r.querySelector(".chip.s-d") ? "d" : (r.querySelector(".chip.s-p") ? "p" : "w");
+        r.setAttribute("data-st", st); r.setAttribute("data-q", r.textContent.toLowerCase().replace(/\s+/g, " "));
       });
+      var fs = { st: "", th: "", q: "" };
+      var apply = function () {
+        rowsT.forEach(function (r) {
+          r.hidden = (fs.st && r.getAttribute("data-st") !== fs.st) || (fs.th && r.getAttribute("data-th") !== fs.th) ||
+                     (fs.q && r.getAttribute("data-q").indexOf(fs.q) < 0);
+        });
+      };
+      var mkBtn = function (host, cls, label, title, onpick) {
+        var b = document.createElement("button"); b.type = "button"; b.className = cls; b.textContent = label; if (title) b.title = title;
+        b.onclick = function () { Array.prototype.forEach.call(host.children, function (x) { x.classList.toggle("on", x === b); }); onpick(); };
+        host.appendChild(b); return b;
+      };
+      var host = lz.closest(".tw") || lz, tools = document.createElement("div"); tools.className = "lz-tools";
+      var row1 = document.createElement("div"); row1.className = "lz-row";
+      var seg = document.createElement("div"); seg.className = "seg"; seg.setAttribute("role", "group"); seg.setAttribute("aria-label", "Состояние");
+      [["Все", ""], ["Ожидает", "w"], ["В работе", "p"], ["Готово", "d"]].forEach(function (a, k) {
+        var b = mkBtn(seg, "fl", a[0], "", function () { fs.st = a[1]; apply(); }); if (!k) b.classList.add("on");
+      });
+      var sw = document.createElement("label"); sw.className = "srch";
+      var si = document.createElement("input"); si.type = "search"; si.placeholder = "Чертёж, деталь, материал…"; si.setAttribute("aria-label", "Поиск по ведомости");
+      si.oninput = function () { fs.q = si.value.trim().toLowerCase(); apply(); }; sw.appendChild(si);
+      row1.appendChild(seg); row1.appendChild(sw); tools.appendChild(row1);
       var keys = Object.keys(vals).sort(function (a, b) { return parseFloat(a) - parseFloat(b); });
       if (keys.length > 1) {
         var bar = document.createElement("div"); bar.className = "th-bar"; bar.setAttribute("role", "group"); bar.setAttribute("aria-label", "Толщина листа");
-        var mk = function (label, key, title) {
-          var b = document.createElement("button"); b.type = "button"; b.className = "fl"; b.textContent = label; b.title = title;
-          b.onclick = function () {
-            Array.prototype.forEach.call(bar.children, function (x) { x.classList.toggle("on", x === b); });
-            rowsT.forEach(function (r) { r.hidden = key !== "" && r.getAttribute("data-th") !== key; });
-          };
-          bar.appendChild(b); return b;
-        };
-        mk("Все толщины", "", "Все детали списком").classList.add("on");
-        keys.forEach(function (k) { mk(k.replace(".", ",") + " мм", k, "Деталей: " + vals[k]); });
-        var host = lz.closest(".tw") || lz;
-        host.parentNode.insertBefore(bar, host);
+        mkBtn(bar, "fl on", "Все толщины", "Все детали списком", function () { fs.th = ""; apply(); });
+        keys.forEach(function (k) { mkBtn(bar, "fl mono", k.replace(".", ",") + " мм", "Деталей: " + vals[k], function () { fs.th = k; apply(); }); });
+        tools.appendChild(bar);
       }
+      host.parentNode.insertBefore(tools, host);
     }
     // комментарии: значок с подсказкой; щелчок открывает поле / текст. Поле остаётся в форме — отправка прежняя
     function icon(box, getText, onOpen) {
