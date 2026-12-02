@@ -130,11 +130,11 @@ def test_tube_heat_from_ocr_text(app, sent):
     bad = parse_text(TUBE_OCR.replace("1,4301", "1,4404"), "x.pdf")
     why = " ".join(r["why"] for r in plan(p, [bad])["rows"])
     assert "материал" in why
-    # несколько плавок в отчёте — деталям все плавки через «; »
+    # несколько труб в отчёте — у каждой своя плавка, детали идут под её строкой
     two = parse_text(TUBE_OCR + "25075-01 1,4301 60,3X2,6 Н-99999\n25075-01_170 1 2100,00mm\n", "y.pdf")
     assert two["heats"] == ["53398", "99999"]
-    many = plan(p, [two])["rows"]
-    assert all(r["heat"] == "53398; 99999" for r in many)
+    many = {r["nr"]: r["heat"] for r in plan(p, [two])["rows"]}
+    assert many == {"187": "53398", "166": "53398", "170": "99999"}
 
 
 def test_tube_button_and_upload_without_ocr_is_safe(app, sent, monkeypatch):
@@ -148,6 +148,7 @@ def test_tube_button_and_upload_without_ocr_is_safe(app, sent, monkeypatch):
     assert "Плавки из PDF" not in c.get(f"/blanks/saw?project={p.id}").data.decode()
     monkeypatch.setattr("app.heat_tube._tesseract", lambda: (_ for _ in ()).throw(
         __import__("app.heat_tube", fromlist=["OcrMissing"]).OcrMissing("нет Tesseract")))
+    monkeypatch.setattr("app.heat_tube._rapid_text", lambda png: None)  # запасной OCR тоже не установлен
     r = c.post(f"/blanks/tube/project/{p.id}/heat-pdf", data={"file": (io.BytesIO(make_pdf(["scan only"])), "r.pdf")},
                content_type="multipart/form-data")
     assert r.status_code == 200 and "нет Tesseract" in r.data.decode()
@@ -258,3 +259,42 @@ def test_closed_sk_goes_to_otk_vik_and_clears_control_wait(app, sent):
     assert op_status(sk) == "done"
     # слесарь снял сборку, пока заключения нет → проверка убирается
     login(app, "belov").post(f"/assembly/{sbo.id}", data={"done": "0"})
+
+
+def test_tube_report_without_quantity_column_and_rapid_text(app):
+    """OCR без Tesseract (rapidocr) теряет колонку «Кол-во»: деталь «25075-01_187 92.00mm» всё равно читается."""
+    text = ("25075-01 1,4301 60,3X2,6 H-53398\\nНазвание деталей Кол-во\\n"
+            "25075-01_187 92.00mm\\n25075-01_166 2007.00mm\\n").replace("\\n", "\n")
+    r = parse_text(text, "x.pdf")
+    assert r["heats"] == ["53398"] and r["error"] == ""
+    assert [(p["nrs"], p["length"]) for p in r["parts"]] == [(["187"], 92.0), (["166"], 2007.0)]
+
+
+MULTI_TUBE_OCR = """25075_01 m
+25075-01 P265(3H 88.9х3.2 Н-1242622 4295 00mm | 3340,00mm || 22,24%
+Название деталей Коп-во Длина детали
+25075-01250 1 955,00mm
+25075-01 Р235СН 21.3х2.6 H-211047 5225.00mm | 4982,00mm || 4,65%
+Название деталей Коп-во Длина детали
+25075-01-28 1 123,00 тт
+25075-01_ 180 5 106,00mm
+250 75-01-61 1 708,00mm
+25075-01-39+47 6 197 00mm
+25075-01 1.4301 33.7X3.2 H-2Add4 024 1230,00mm | 624,69mm 24%
+Название деталей Кол-во Длина детали
+25075-01_178 5 16,00mm
+"""
+
+
+def test_tube_multi_tube_report_with_noisy_ocr():
+    """Отчёты с несколькими трубами (02.12.2026): после плавки в строке идут длина трубы и %; у каждой трубы своя плавка;
+    OCR теряет разделитель, вставляет пробел, теряет запятую; плавка со строчными буквами — сомнительная, не записывается."""
+    res = parse_text(MULTI_TUBE_OCR, "25075_01.pdf")
+    assert [(p["nrs"], p["length"], p["heat"]) for p in res["parts"]] == [
+        (["250"], 955.0, "1242622"), (["28"], 123.0, "211047"), (["180"], 106.0, "211047"),
+        (["61"], 708.0, "211047"), (["39", "47"], 197.0, "211047")]
+    assert res["heats"] == ["1242622", "211047"]
+    assert "2Add4" in res["warn"] and "25075-01_178" in res["warn"]   # детали трубы с сомнительной плавкой пропущены
+    # плавка из имени файла без «.pdf»
+    one = parse_text("25075-01-39+47 6 197 00mm\n", "25075-01_S235_40X4_H-2503526.pdf")
+    assert one["heats"] == ["2503526"] and one["parts"][0]["nrs"] == ["39", "47"]

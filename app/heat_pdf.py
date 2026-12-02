@@ -58,11 +58,17 @@ def _names(text: str) -> list:
 
 # ---------------------------------------------------------------- CypNest 2020 (отчёт раскроя и PriceReport)
 
-TASK_RE = re.compile(r"^(\d{5})-(\d+(?:\.\d+)?)-(\d+(?:[.,]\d+)?)-(\d[.,]\d{4})")
+TASK_RE = re.compile(r"^(\d{5})-(\d+(?:\.\d+)?)-(\d+(?:[.,]\d+)?)-(\d[.,]\d{4}|[A-Za-z]{1,3}\d{3}[A-Za-z0-9]*)")
 CYP_NAME_RE = re.compile(r"^(?:(\d{5})-(\d+(?:\.\d+)?)-?)?P-?P?(\d+(?:\.\d+)?(?:-\d+(?:\.\d+)?)*)(?:-?KG)?$", re.I)
 SIZE_RE = re.compile(r"^(\d+(?:[.,]\d+)?)\s*\*\s*(\d+(?:[.,]\d+)?)$")
 DATE_RE = re.compile(r"\d{1,2}\.\d{1,2}\.\d{4}")
 PLATE_PAGE_RE = re.compile(r"^(\S+)/\d+$", re.M)
+
+
+def same_grade(a: str, b: str) -> bool:
+    """Марка из ведомости («S235JR») и из отчёта («S235»): равны или одна — начало другой."""
+    a, b = (a or "").replace(",", ".").upper(), (b or "").replace(",", ".").upper()
+    return bool(a and b) and (a == b or a.startswith(b) or b.startswith(a))
 
 
 def _cell(c) -> str:
@@ -133,7 +139,7 @@ def _parse_cypnest(res: dict, pages_tables: list, pages_text: list, name: str) -
     res.update(title=task.group(0), proj=f"{task.group(1)}/{task.group(2)}", thick=_f(task.group(3)),
                grade=task.group(4).replace(",", "."))
     if not plates:  # плавка из имени файла: «26120-01-5-1,4307-616034.pdf»
-        fm = re.match(r"^\d{5}-[\d.]+-[\d.,]+-\d[.,]\d{4}-(\d{4,})", name)
+        fm = re.match(r"^\d{5}-[\d.]+-[\d.,]+-(?:\d[.,]\d{4}|[A-Za-z]{1,3}\d{3}[A-Za-z0-9]*)-(\d{4,})", name)
         if fm:
             plates = [fm.group(1)]
     if not plates:
@@ -170,7 +176,7 @@ def parse_pdf(path: str, name: str) -> dict:
             texts = [(p.extract_text() or "") for p in pages]
             ptables = [(p.extract_tables() or []) for p in pages]
     except Exception as exc:  # noqa: BLE001 — битый файл: в отчёт
-        res["error"] = f"не удалось прочитать PDF ({type(exc).__name__})"
+        res["error"] = f"не удалось прочитать PDF ({type(exc).__name__}: {exc})"[:400]
         return res
     text = "\n".join(texts)
     tables = [t for ts in ptables for t in ts]
@@ -212,7 +218,7 @@ def parse_pdf(path: str, name: str) -> dict:
 # ---------------------------------------------------------------- папка с отчётами раскроя (кнопка «Плавки из папки»)
 
 DIR_SETTING = "laser.heat_pdf_dir"
-FILE_RE = re.compile(r"^(\d{5})-(\d+(?:\.\d+)?)-(\d+(?:[.,]\d+)?)-(\d[.,]\d{4})")
+FILE_RE = re.compile(r"^(\d{5})-(\d+(?:\.\d+)?)-(\d+(?:[.,]\d+)?)-(\d[.,]\d{4}|[A-Za-z]{1,3}\d{3}[A-Za-z0-9]*)")
 
 
 def folder() -> str:
@@ -255,7 +261,7 @@ def scan_folder(project, root: str):
                 continue
             mine = m.group(1) == order and m.group(2) == frac
             key = (round(_f(m.group(3)), 2), m.group(4).replace(",", "."))
-            if key in sheets:  # лист другого проекта тоже: на общем листе бывают и наши детали (27.11.2026)
+            if any(t == key[0] and same_grade(g, key[1]) for t, g in sheets):  # лист другого проекта тоже: на общем листе бывают и наши детали (27.11.2026)
                 (own if mine else shared).append(os.path.join(base, name))
             elif mine:
                 skipped.append((name, f"в ведомости нет деталей из листа {key[0]:g} мм {key[1]}"))
@@ -325,7 +331,7 @@ def plan(project, parsed: list, quiet_foreign: bool = False) -> dict:
                     comp = op.component
                     _, grade, thick = parse_material(comp.material)
                     why = []
-                    if (grade or "").replace(",", ".") != pdf["grade"]:
+                    if not same_grade(grade, pdf["grade"]):
                         why.append(f"материал: в ведомости {grade or '—'}, в PDF {pdf['grade']}")
                     if thick is None or abs(thick - pdf["thick"]) > 0.01:
                         why.append(f"толщина: в ведомости {thick if thick is not None else '—'}, в PDF {pdf['thick']:g}")

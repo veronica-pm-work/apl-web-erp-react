@@ -241,3 +241,20 @@ def test_folder_takes_shared_sheet_of_other_project(app, tmp_path):
     (tmp_path / "26108-02-6-1,4307-534058.pdf").write_bytes(b"%PDF")    # другой лист — нет
     take, _ = scan_folder(p, str(tmp_path))
     assert [n.split("/")[-1] for n in take] == ["25097-05-10-1,4462.pdf", "26108-02-10-1,4462-534058.pdf"]
+
+
+def test_cypnest_s235_grade_and_heat_in_name(monkeypatch, app):
+    """Отчёты листового лазера с маркой «S235» (02.12.2026): 20 из 30 файлов не читались — в названии раскроя
+    ждали только «1,4307». Марка из отчёта «S235» совпадает с ведомостью «S235JR»; плавка — NestName листа."""
+    from app.heat_pdf import parse_pdf, same_grade
+
+    assert same_grade("S235JR", "S235") and same_grade("1.4307", "1,4307") and not same_grade("S355J2", "S235")
+    pages = [("25075-01-4-S235\nCypNest 2020", [
+        [["TaskName", "Customer", "Materials", "Thickness"], ["25075-01-4-S235", "CustomerX", "S235", "4,00mm"]],
+        [["ID", "NestName", "Size(mm*mm)", "Parts"], ["1", "25302425", "1510*6003", "4"]],
+        [["ID", "PartName", "Size(mm*mm)", "PartAmount", "Remained"],
+         ["1", "25075-01-P5", "1056*612", "1/1", "0"], ["2", "25075-01-P26", "795,09*403,78", "1/1", "0"]]])]
+    _fake_pdf(monkeypatch, pages)
+    r = parse_pdf("x.pdf", "25075-01-4-S235.pdf")
+    assert (r["error"], r["thick"], r["grade"], r["heat"]) == ("", 4.0, "S235", "25302425")
+    assert [p["nrs"] for p in r["parts"]] == [["5"], ["26"]]

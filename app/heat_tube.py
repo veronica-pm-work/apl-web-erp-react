@@ -24,10 +24,15 @@ import tempfile
 TOL = 2.0
 HEAT_RE = re.compile(r"(?<![A-Za-z0-9])[HНн]\s*-\s*([A-Za-z0-9./]{3,})")
 # «25075-01 1,4301 60,3X2,6 H-53398»: заказ-часть, описание трубы (материал, размер), плавка
-TITLE_RE = re.compile(r"(\d{5})-(\d+(?:\.\d+)?)\s+(.+?)\s+[HНн]\s*-\s*([A-Za-z0-9./]{3,})\s*$", re.M)
+# в отчётах с несколькими трубами после плавки в той же строке идут длина трубы, остаток, % использования — конец строки не требуем
+TITLE_RE = re.compile(r"(\d{5})-(\d+(?:\.\d+)?)\s+(.+?)\s+[HНн]\s*-\s*([A-Za-z0-9./]{3,}?)\.?(?=\s|$)", re.M)
 # «25075-01_187   1   92,00mm»: деталь, количество, длина
 # длина печатается с двумя знаками («92,00mm»); OCR часто путает «mm» («92,007») — «mm» не требуем
-PART_RE = re.compile(r"(\d{5})-(\d+(?:\.\d+)?)[_-](\d+(?:-\d+)*)\s+(\d+)\s+(\d+[.,]\d{2})")
+# количество OCR иногда теряет («25075-01_187 92.00mm») — тогда оно необязательно
+# OCR: пробел после «_» («25075-01_ 180»), «+» между номерами («39+47»), потерянная запятая длины («197 00mm»)
+PART_RE = re.compile(r"(\d{5})-(\d+(?:\.\d+)?)[_-]\s?(\d+(?:[-+]\d+)*)(?:\s+(\d+))?\s+(\d+[.,]\d{2}|\d+\s\d{2}(?=\s*(?:mm|тт|мм)))")
+# «25075-01250 1 955,00mm» — OCR потерял разделитель после части (две цифры части + номер)
+PART_GLUE_RE = re.compile(r"^(\d{5})-(\d{2})(\d{1,3})\s+(\d+)\s+(\d+[.,]\d{2})")
 GRADE_RE = re.compile(r"\d[.,]\d{4}")
 NUM_RE = re.compile(r"\d+(?:[.,]\d+)?")
 
@@ -52,10 +57,43 @@ def _tesseract() -> str:
     return cmd
 
 
+_RAPID = None
+
+
+def _rapid_text(png_path: str):
+    """Запасное распознавание без Tesseract: библиотека rapidocr-onnxruntime (pip install -r requirements-ocr.txt).
+    Читает цифры и латиницу (для номеров плавок и деталей достаточно). None — библиотеки нет."""
+    global _RAPID
+    try:
+        if _RAPID is None:
+            from rapidocr_onnxruntime import RapidOCR
+
+            _RAPID = RapidOCR()
+    except Exception:  # noqa: BLE001 — не установлена
+        return None
+    res, _ = _RAPID(png_path)
+    items = sorted(res or [], key=lambda r: (r[0][0][1], r[0][0][0]))
+    lines, cur, y = [], [], None
+    for box, txt, _conf in items:
+        yy, h = (box[0][1] + box[2][1]) / 2, abs(box[2][1] - box[0][1])
+        if y is None or abs(yy - y) > h * 0.6:
+            if cur:
+                lines.append(cur)
+            cur, y = [(box[0][0], txt)], yy
+        else:
+            cur.append((box[0][0], txt))
+    if cur:
+        lines.append(cur)
+    return "\n".join(" ".join(t for _, t in sorted(line)) for line in lines)
+
+
 def _ocr(path: str) -> str:
     import pypdfium2
 
-    cmd = _tesseract()
+    try:
+        cmd = _tesseract()
+    except OcrMissing as exc:
+        return _ocr_rapid(path, exc)
     pdf = pypdfium2.PdfDocument(path)
     out = []
     with tempfile.TemporaryDirectory() as td:
@@ -70,6 +108,22 @@ def _ocr(path: str) -> str:
                     break
             else:
                 raise OcrMissing("Tesseract не смог прочитать страницу: " + (r.stderr or "").strip()[:200])
+    return "\n".join(out)
+
+
+def _ocr_rapid(path: str, missing: OcrMissing) -> str:
+    import pypdfium2
+
+    pdf = pypdfium2.PdfDocument(path)
+    out = []
+    with tempfile.TemporaryDirectory() as td:
+        for i in range(min(len(pdf), 10)):
+            png = os.path.join(td, f"p{i}.png")
+            pdf[i].render(scale=200 / 72).to_pil().convert("RGB").save(png)
+            text = _rapid_text(png)
+            if text is None:
+                raise OcrMissing(str(missing) + ". Или без Tesseract: pip install -r requirements-ocr.txt")
+            out.append(text)
     return "\n".join(out)
 
 
@@ -99,19 +153,33 @@ def parse_text(text: str, name: str) -> dict:
             if cur not in heats:
                 heats.append(cur)
             continue
+        line = re.sub(r"^(\d{3}) (\d{2}-\d{2})", r"\1\2", line)  # «250 75-01-61» — OCR вставил пробел в номер заказа
         pm = PART_RE.search(line)
+        gm = None if pm else PART_GLUE_RE.match(line)
         if pm:
             res["parts"].append({"raw": f"{pm.group(1)}-{pm.group(2)}_{pm.group(3)}", "proj": f"{pm.group(1)}/{pm.group(2)}",
-                                 "nrs": pm.group(3).split("-"), "length": _f(pm.group(5)), "heat": cur})
-    if not heats:  # плавка не распозналась в тексте — из имени файла («… H-53398.pdf»)
-        m = HEAT_RE.search(name.replace("_", " "))
+                                 "nrs": re.split(r"[-+]", pm.group(3)), "length": _f(pm.group(5).replace(" ", ",")), "heat": cur})
+        elif gm:
+            res["parts"].append({"raw": f"{gm.group(1)}-{gm.group(2)}_{gm.group(3)}", "proj": f"{gm.group(1)}/{gm.group(2)}",
+                                 "nrs": [gm.group(3)], "length": _f(gm.group(5)), "heat": cur})
+    # OCR путает символы: плавка со строчными буквами внутри («2Add4») — не плавка, лучше впишут вручную, чем запишем чужую
+    bad = [h for h in heats if re.search(r"[a-z]", h)]
+    heats = [h for h in heats if h not in bad]
+    if bad:  # детали трубы с сомнительной плавкой не записываем, но говорим об этом в отчёте
+        res["warn"] = (f"плавка прочитана неуверенно ({', '.join(bad)}) — детали этой трубы пропущены: "
+                       + ", ".join(p["raw"] for p in res["parts"] if p["heat"] in bad) + "; впишите вручную, сверив с бумагой")
+        res["parts"] = [p for p in res["parts"] if p["heat"] not in bad]
+    if not heats and not bad:  # плавка не распозналась в тексте — из имени файла («… H-53398.pdf»)
+        m = HEAT_RE.search(os.path.splitext(name)[0].replace("_", " "))
         if m:
             heats = [m.group(1)]
     res["heats"] = heats
     if not res["title"] and res["parts"]:
         p = res["parts"][0]
         res["proj"] = p["proj"]
-    if not res["parts"]:
+    if not res["parts"] and res.get("warn"):
+        res["error"] = res.pop("warn")
+    elif not res["parts"]:
         res["error"] = "в отчёте не найдено ни одной детали вида «25075-01_187 … 92,00mm»"
     elif not heats:
         res["error"] = "не найдена плавка (после «H-» в названии раскроя)"
@@ -126,7 +194,7 @@ def parse_pdf(path: str, name: str) -> dict:
         res["error"] = str(exc)
         return res
     except Exception as exc:  # noqa: BLE001 — битый файл: в отчёт
-        res["error"] = f"не удалось прочитать PDF ({type(exc).__name__})"
+        res["error"] = f"не удалось прочитать PDF ({type(exc).__name__}: {exc})"[:400]
         return res
     res = parse_text(text, name)
     res["ocr"] = ocr
@@ -174,9 +242,12 @@ def plan(project, parsed: list) -> dict:
             continue
         if other:
             skipped.append((pdf["name"], f"в отчёте ещё {other} дет. других проектов — пропущены"))
+        if pdf.get("warn"):
+            skipped.append((pdf["name"], pdf["warn"]))
         many = len(pdf["heats"]) > 1
         for part in mine:
-            heat = "; ".join(pdf["heats"]) if many else (part["heat"] or (pdf["heats"][0] if pdf["heats"] else ""))
+            # у каждой трубы в отчёте своя плавка, детали идут под её строкой; общий список — только если связь не распознана
+            heat = part["heat"] or ("; ".join(pdf["heats"]) if many else (pdf["heats"][0] if pdf["heats"] else ""))
             for nr in part["nrs"]:
                 ops = by_nr.get(nr.lstrip("0") or "0", [])
                 base = {"file": pdf["name"], "raw": part["raw"], "nr": nr, "heat": heat, "op_id": None, "code": "",

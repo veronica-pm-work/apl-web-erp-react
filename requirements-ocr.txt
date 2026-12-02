@@ -1,0 +1,3 @@
+# Необязательно: запасное распознавание отчётов-картинок (плавки трубного лазера) без Tesseract.
+# Ставится отдельно: pip install -r requirements-ocr.txt  (~90 МБ, на Render не нужно)
+rapidocr-onnxruntime
