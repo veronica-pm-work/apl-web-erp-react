@@ -1,0 +1,97 @@
+{% extends "layout.html" %}
+{# «Общая картина изделий» (25.11.2026, руководитель проекта): сводка по всем изделиям, «Запущенные» / «Готовятся»,
+   изделия по заказам; светофор с причинами, этап сейчас, общий процент и полоски по этапам; отчёт по выбранным в Excel.
+   Данные — app/pboard.py. Стиль — docs/DESIGN.md (полоса слева: красный — отстаёт, янтарь — риск). #}
+{% block title %}Общая картина изделий · APL Production{% endblock %}
+{% block content %}
+{% macro mini(label, a, tip='') -%}
+  <div class="mini" title="{{ tip or label }}: {{ a[0] }} из {{ a[1] }}">
+    <span>{{ label }}</span>
+    {% if a[1] %}<i><b style="width:{{ (a[0] * 100 / a[1])|round|int }}%"></b></i><em>{{ (a[0] * 100 / a[1])|round|int }}%</em>
+    {% else %}<em class="mu">—</em>{% endif %}
+  </div>
+{%- endmacro %}
+<div class="ord-head"><h1>Общая картина изделий</h1><span class="mu">где всё, где горит, что сказать заказчику</span></div>
+
+<div class="stat-pills">
+  <a class="sp-i{{ ' on' if tab == 'run' }}" href="{{ url_for('pb.index', who=who) }}"><b>{{ s.launched }}</b> в производстве</a>
+  <a class="sp-i{{ ' on' if tab == 'prep' }}" href="{{ url_for('pb.index', t='prep', who=who) }}"><b>{{ s.prep }}</b> готовятся к запуску</a>
+  <span class="sp-i{{ ' hot' if s.red }}" title="Просрочен этап, темп позже плановой отгрузки или критический риск"><b>{{ s.red }}</b> отстают</span>
+  <span class="sp-i" title="Высокий риск, нет плановых дат, детали ВК не пришли в срок, не принято ОТК"><b>{{ s.yellow }}</b> есть риск</span>
+  <span class="sp-i"><b>{{ s.green }}</b> по плану</span>
+  <span class="sp-i" title="Средний процент выполненных работ маршрута по изделиям в производстве"><b>{{ s.avg }}%</b> выполнено в среднем</span>
+  {% if s.late_ship %}<span class="sp-i hot"><b>{{ s.late_ship }}</b> отгрузка просрочена</span>{% endif %}
+</div>
+{% if s.soon %}<p class="sm"><b>Отгрузки в ближайшие 14 дней:</b>
+  {% for r in s.soon %}<a class="chip {{ 's-p' if r.days <= 5 else 's-w' }}" href="#pb-{{ r.p.id }}">{{ r.p.number }} — {{ r.plan_ship.strftime('%d.%m') }} ({{ 'сегодня' if r.days == 0 else 'через ' ~ r.days ~ ' дн.' }})</a>{% endfor %}</p>{% endif %}
+
+<form method="get" action="{{ url_for('pb.export') }}" id="pb-form">
+<div class="ord-bar">
+  <div class="seg">
+    <a class="fl{{ ' on' if tab == 'run' }}" href="{{ url_for('pb.index', who=who) }}">Запущенные ({{ s.launched }})</a>
+    <a class="fl{{ ' on' if tab == 'prep' }}" href="{{ url_for('pb.index', t='prep', who=who) }}">Готовятся ({{ s.prep }})</a>
+  </div>
+  {% if is_pm %}{# 25.11.2026: ничьи изделия отдельно — чтобы не «портили картинку» #}
+  <div class="seg small">
+    <a class="fl{{ ' on' if who == 'mine' }}" href="{{ url_for('pb.index', t=tab if tab == 'prep' else None) }}" title="Изделия, где вы — руководитель проекта">Мои ({{ n_mine }})</a>
+    <a class="fl{{ ' on' if who == 'free' }}" href="{{ url_for('pb.index', t=tab if tab == 'prep' else None, who='free') }}" title="Ваши и изделия, у которых ещё нет руководителя проекта">Мои + без руководителя ({{ n_free }})</a>
+  </div>
+  <input type="hidden" name="who" value="{{ who }}">{% endif %}
+  <span class="sp"></span>
+  <button class="btn sec bsm" title="Excel: этап, проценты по этапам, даты, светофор и причины. Ничего не отмечено — все изделия">⬇ Отчёт по выбранным</button>
+</div>
+
+{% for order, items in groups %}{% set itp = items[0].itp %}
+<details class="jr jblock" open><summary><b>Заказ {{ order }}</b>
+  {% if itp and itp.customer %}<span class="mu">{{ itp.customer }}</span>{% endif %}
+  <span class="mu sm">изделий: {{ items|length }}</span>
+  {% set nred = items|selectattr('light', 'equalto', 'red')|list|length %}{% if nred %}<span class="chip s-l">отстают: {{ nred }}</span>{% endif %}
+  {% if itp %}<span class="sp"></span><a class="lnk sm" href="{{ url_for('itp.view', itp_id=itp.id) }}" onclick="event.stopPropagation()">открыть заказ</a>{% endif %}</summary>
+  <div class="jr-in">
+  {% for r in items %}{% set p = r.p %}
+  <section class="ocard{{ ' st-late' if r.light == 'red' and r.launched else (' st-act' if r.light == 'yellow' and r.launched else '') }}" id="pb-{{ p.id }}">
+    <div class="ocard-top">
+      <div class="ocard-name">
+        <label class="chk" title="В отчёт"><input type="checkbox" name="id" value="{{ p.id }}" form="pb-form"></label>
+        <a href="{{ url_for('main.project', project_id=p.id) }}"><b>{{ p.number }}</b></a>
+        <span class="oname">{{ r.pr.name or r.pr.code }}</span><span class="mu">{{ r.pr.partner }}</span>
+        {% if r.no_pm %}<a class="chip s-w" href="{{ url_for('main.launched_projects', _anchor='tm-' ~ p.id) if r.launched else url_for('main.project', project_id=p.id) }}" title="Назначьте руководителя проекта (себя) в «Команде»">без руководителя проекта</a>{% endif %}
+        {% if r.launched %}<span class="lt {{ r.light }}"></span><span class="chip {{ {'red': 's-l', 'yellow': 's-p', 'green': 's-d'}[r.light] }}"{% if r.why %} title="{{ r.why|join('; ') }}"{% endif %}>{{ light_t[r.light] }}</span>{% endif %}
+      </div>
+      <div class="sh-date">
+        {% if r.plan_ship %}<b>отгрузка {{ r.plan_ship.strftime('%d.%m.%Y') }}</b>
+          {% if r.packed %}<span class="chip s-d">упаковано</span>{% elif r.days < 0 %}<span class="pl-lt">просрочено на {{ -r.days }} дн.</span>{% else %}<span class="mu">{{ 'сегодня' if r.days == 0 else 'через ' ~ r.days ~ ' дн.' }}</span>{% endif %}
+        {% else %}<span class="mu">плановой отгрузки нет</span>{% endif %}
+      </div>
+    </div>
+    {% if r.launched %}
+    <div class="ocard-prog">
+      {{ mini('Всего работ', r.work, 'Выполнено работ маршрута') }}
+      {% for k, t in stages %}{{ mini(t, r.prog[k]) }}{% endfor %}
+    </div>
+    <div class="ocard-body"><span>Этап сейчас: <b>{{ r.now }}</b></span>
+      {% if r.why %}<span class="mu sm">{{ r.why|join(' · ') }}</span>{% endif %}</div>
+    {% else %}{# готовится: что мешает запуску #}
+    <div class="ocard-body">
+      <span class="chip {{ 's-d' if r.itp_chain else 's-w' }}">чертежи {{ 'проработаны' if r.itp_chain else 'в работе у конструктора' }}</span>
+      <span class="chip s-d">маршрутка загружена</span>
+      {% if r.parts %}<span class="chip {{ 's-d' if r.parts_ordered == r.parts else 's-w' }}">детали ВК заказаны: {{ r.parts_ordered }} из {{ r.parts }}</span>{% endif %}
+      <span class="chip {{ 's-d' if r.released else 's-w' }}">{{ 'выдано в производство' if r.released else 'не выдано в производство (технолог)' }}</span>
+      <span class="chip s-w">ждёт запуска мастером</span>
+      {% if r.missing %}<span class="chip s-p">нет плановых дат: {{ r.missing }}</span>{% endif %}
+    </div>
+    {% endif %}
+  </section>
+  {% endfor %}
+  </div>
+</details>
+{% else %}
+<div class="tw"><div class="empty">{{ 'Изделий в производстве нет.' if tab == 'run' else 'Изделий, которые готовятся к запуску, нет.' }}</div></div>
+{% endfor %}
+</form>
+<details class="help-d"><summary>Как читать</summary><p class="mu sm">
+  <b>Отстаёт</b> (красный) — просрочен этап по «Плановым датам», по темпу работ изделие будет готово позже плановой отгрузки
+  или есть критический риск. <b>Есть риск</b> (жёлтый) — высокий риск, не все плановые даты поставлены, детали ВК не пришли
+  в срок или ОТК не принял позиции. Причины — при наведении на метку. <b>Всего работ</b> — выполненные работы маршрута;
+  полоски — по этапам. Отчёт — отметьте изделия галочками и нажмите «⬇ Отчёт по выбранным» (ничего не отмечено — все).</p></details>
+{% endblock %}

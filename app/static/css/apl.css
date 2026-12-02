@@ -1,0 +1,1853 @@
+/* Стили APL Production — перенесены из design/APL Production_ каркас (1).html.
+   Ниже блока «из каркаса» — дополнения для Flask (ссылки в меню, формы, сообщения, вход). */
+
+/* ===== из каркаса (1) ===== */
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#fff;--bg2:#f3f4f6;--tx:#1d2733;--mu:#5f6b76;--bd:#d9dde2;--pr:#1f5fa8;--prt:#fff;
+--wb:#e9ecef;--wt:#434f5a;--pb:#fff0bd;--pt:#684a00;--db:#d6eedd;--dt:#14562a;--rb:#fadada;--rt:#8c1a1a;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#181d21;--bg2:#21282e;--tx:#e6ebee;--mu:#9aa7af;--bd:#343e46;--pr:#6aa9ef;--prt:#08203d;
+--wb:#2a333a;--wt:#c0cad0;--pb:#4a3a0c;--pt:#f5d77c;--db:#17402a;--dt:#8fdca9;--rb:#4d1d1d;--rt:#f4a3a3;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#181d21;--bg2:#21282e;--tx:#e6ebee;--mu:#9aa7af;--bd:#343e46;--pr:#6aa9ef;--prt:#08203d;
+--wb:#2a333a;--wt:#c0cad0;--pb:#4a3a0c;--pt:#f5d77c;--db:#17402a;--dt:#8fdca9;--rb:#4d1d1d;--rt:#f4a3a3;color-scheme:dark}
+*{box-sizing:border-box}
+/* атрибут hidden всегда скрывает — даже элементы с display:inline-block/flex (плашки, пункты списков, строки) */
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--tx);font:16px/1.5 "Segoe UI",system-ui,-apple-system,Arial,sans-serif}
+select,button,input{font:inherit;color:inherit}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:8px 16px;background:var(--bg2);border-bottom:1px solid var(--bd)}
+.top b{font-size:17px;margin-right:6px}
+.top label{color:var(--mu);font-size:14px}
+.sp{flex:1}
+select,input[type=number]{min-height:40px;padding:4px 8px;background:var(--bg);border:1px solid var(--bd);border-radius:4px}
+input[type=number]{width:72px}
+.app{display:flex;min-height:calc(100vh - 57px)}
+.side{width:260px;flex-shrink:0;background:var(--bg2);border-right:1px solid var(--bd);padding:8px 8px 24px}
+.main{flex:1;min-width:0}
+.sh{padding:14px 10px 4px;font-size:14px;font-weight:600;color:var(--mu)}
+.it{display:flex;align-items:center;width:100%;min-height:44px;padding:6px 10px;background:none;border:0;border-radius:4px;text-align:left;cursor:pointer}
+.it:hover{background:var(--bd)}
+.it.on{background:var(--bg);box-shadow:inset 3px 0 0 var(--pr);color:var(--pr);font-weight:600}
+.n{margin-left:auto;min-width:22px;padding:0 6px;border-radius:11px;background:var(--wb);color:var(--tx);font-size:13px;font-weight:600;text-align:center}
+.menu{display:none;min-height:40px;padding:0 12px;border:1px solid var(--bd);border-radius:4px;background:var(--bg);cursor:pointer}
+.pg{padding:14px 20px 32px;max-width:1500px}
+.crumb{color:var(--mu);font-size:14px}
+h1{font-size:21px;margin:2px 0 4px;font-weight:600}
+p.d{color:var(--mu);margin:0 0 12px;font-size:15px;max-width:70ch}  /* только абзацы: класс d у плашек маршрута — «выполнено» */
+.sumry{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.sumry div{padding:6px 12px;border:1px solid var(--bd);border-radius:4px;min-width:110px}
+.sumry b{display:block;font-size:20px;line-height:1.2}
+.sumry span{font-size:13px;color:var(--mu)}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px}
+.fl{min-height:40px;padding:0 12px;background:var(--bg);border:1px solid var(--bd);border-radius:4px;cursor:pointer}
+.fl.on{background:var(--pr);border-color:var(--pr);color:var(--prt)}
+.tw{overflow-x:auto;border:1px solid var(--bd);border-radius:4px}
+table{border-collapse:collapse;width:100%;min-width:640px}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--bd);vertical-align:middle}
+th{background:var(--bg2);font-weight:600;font-size:14px;color:var(--mu)}
+tr:last-child td{border-bottom:0}
+.chip{display:inline-block;padding:1px 9px;border-radius:4px;font-size:14px;white-space:nowrap}
+.s-w{background:var(--wb);color:var(--wt)}.s-p{background:var(--pb);color:var(--pt)}.s-d{background:var(--db);color:var(--dt)}.s-l{background:var(--rb);color:var(--rt)}
+.btn{min-height:40px;padding:0 14px;border:0;border-radius:4px;background:var(--pr);color:var(--prt);cursor:pointer}
+.btn:disabled{background:var(--wb);color:var(--mu);cursor:not-allowed}
+.act{display:flex;gap:6px;align-items:center}
+.note{background:var(--pb);color:var(--pt);padding:8px 12px;border-radius:4px;margin:0 0 12px;font-size:15px}
+.empty{padding:24px;text-align:center;color:var(--mu)}
+.bar{height:10px;min-width:110px;background:var(--wb);border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--pr)}
+.mu{color:var(--mu);font-size:14px}
+.ctx{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:12px 20px 0;max-width:1040px}.ctx label{color:var(--mu);font-size:14px}
+/* карточка сотрудника в меню: инициалы + имя (как пункт меню, не крупнее) + одна мелкая строка; без подписей */
+.me{display:flex;gap:10px;align-items:flex-start;padding:8px 10px 12px;border-bottom:1px solid var(--bd);margin-bottom:6px}
+.me-av{flex:0 0 32px;width:32px;height:32px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
+  background:var(--pb);color:var(--pr);font-style:normal;font-weight:700;font-size:12px;letter-spacing:.3px}
+.me-t{min-width:0;display:flex;flex-direction:column;gap:1px}
+.me-t b{font-size:14px;font-weight:600;line-height:1.25;color:var(--tx);display:-webkit-box;-webkit-line-clamp:2;
+  -webkit-box-orient:vertical;overflow:hidden}
+.me-t span{font-size:12px;line-height:1.3;color:var(--mu);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.me-t .me-login{font-size:11px;opacity:.85}
+.it.sub{padding-left:26px;min-height:40px;font-size:15px}
+.hdr{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}.hdr div{padding:6px 12px;border:1px solid var(--bd);border-radius:4px}.hdr span{display:block;font-size:13px;color:var(--mu)}
+.ord td{background:var(--bg2)}
+.chd .sub{display:inline-block;padding-left:24px}
+:focus-visible{outline:3px solid #e0a100;outline-offset:2px}
+@media (max-width:760px){.top,.pg,.ctx{padding-left:12px;padding-right:12px}.menu{display:inline-block}.side{position:fixed;z-index:40;left:0;top:0;bottom:0;padding-top:calc(8px + env(safe-area-inset-top,0px));overflow-y:auto;transform:translateX(-100%);transition:transform .2s}.side.open{transform:none}}
+@media (prefers-reduced-motion:reduce){.side{transition:none}}
+
+/* ===== дополнения для Flask ===== */
+a{color:var(--pr)}
+a.it,a.fl{color:inherit;text-decoration:none}
+a.fl{display:inline-flex;align-items:center}
+a.fl.on{color:var(--prt)}
+form.inl{display:inline;margin:0}
+.who{font-size:14px;color:var(--mu)}.who b{font-size:15px;color:var(--tx);margin:0}
+.flash{padding:8px 12px;border-radius:4px;margin:0 0 10px;font-size:15px;background:var(--wb);color:var(--wt)}
+.flash.success{background:var(--db);color:var(--dt)}
+.flash.danger{background:var(--rb);color:var(--rt)}
+.flash.warning{background:var(--pb);color:var(--pt)}
+.bars{display:flex;align-items:center;gap:8px}
+.nowrap{white-space:nowrap}
+/* формы и кнопки для перенесённых страниц (проекты, проект, загрузка Excel, вход) */
+input[type=text],input[type=password],input[type=file],input[type=datetime-local]{min-height:40px;padding:4px 8px;background:var(--bg);border:1px solid var(--bd);border-radius:4px;max-width:100%}
+a.btn{display:inline-flex;align-items:center;text-decoration:none}
+.btn.sec{background:var(--bg);color:var(--pr);border:1px solid var(--pr)}
+.btn.dg{background:var(--bg);color:var(--rt);border:1px solid var(--rt)}
+.lnk{background:none;border:0;padding:0;min-height:0;color:var(--rt);cursor:pointer;font-size:14px;text-decoration:underline}
+.box{border:1px solid var(--bd);border-radius:4px;padding:12px 14px;margin:0 0 12px;max-width:1040px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.fld{display:flex;flex-direction:column;gap:4px;margin:0 0 12px}.fld label,.row label.cap{font-size:14px;color:var(--mu)}
+.hint{font-size:13px;color:var(--mu)}
+h2{font-size:17px;margin:20px 0 8px;font-weight:600}
+.opt{display:flex;gap:8px;align-items:flex-start;margin:0 0 8px}.opt input{margin-top:5px}
+.chk{display:flex;align-items:center;gap:8px;cursor:pointer}.chk input{width:18px;height:18px}
+.ok{color:var(--dt);font-weight:600}
+.big{font-size:40px;font-weight:600;margin:0}
+.login{max-width:380px;margin:8vh auto 0;padding:20px 22px;border:1px solid var(--bd);border-radius:6px;background:var(--bg)}
+.login .btn{width:100%}
+
+/* ===== «Сводная», загрузка, таблица изделия ===== */
+.ex{background:none;border:0;padding:0;min-height:40px;cursor:pointer;text-align:left;font:inherit;color:var(--tx)}
+div.sub{display:block}
+.ctx{max-width:none}
+.upl{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+details>summary{cursor:pointer;color:var(--pr)}
+table.sum td:first-child{min-width:220px}
+.wrap{white-space:normal;min-width:160px}
+/* длинные таблицы: прокрутка внутри блока, шапка таблицы остаётся на месте */
+.tw.scroll{max-height:calc(100vh - 200px);overflow:auto}
+.tw.scroll thead th{position:sticky;top:0;z-index:2}
+/* таблица изделия: колонки «№ компонента» и «№ чертежа» не уезжают при прокрутке вбок */
+table.mk{min-width:0;width:auto}
+table.mk .nr{width:96px;min-width:96px;max-width:96px;text-align:right}
+table.mk .stk{position:sticky;z-index:1;background:var(--bg)}
+table.mk .stk.nr{left:0}
+table.mk .stk.dr{left:96px;box-shadow:1px 0 0 var(--bd)}
+table.mk thead .stk{z-index:3;background:var(--bg2)}
+table.mk tr.ord .stk{background:var(--bg2)}
+/* «Операции и отделы»: выбор одного или нескольких отделов галочками */
+.dcell{min-width:260px}
+.dchips{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:2px}
+details.pick>summary{font-size:14px;padding:2px 0}
+.pick-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:2px 12px;padding:6px 0 2px;max-width:640px}
+.pick-list .chk{font-size:14px;min-height:30px}
+/* «Сборка»: карточка заказа, крупная галочка «Сделано» (удобно с планшета в цеху) */
+.card{border:1px solid var(--bd);border-radius:6px;padding:12px 14px;margin:0 0 14px}
+.card-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+table.asm{min-width:760px}
+table.asm .nr{width:96px;text-align:right}
+table.asm tr.done td{background:var(--db)}
+.big-chk{min-height:40px;font-size:15px}.big-chk input{width:24px;height:24px}
+form.assign{padding-top:6px}
+/* «Заказы в работе»: бригада, срок и комментарий прямо в строке */
+td.brig{min-width:220px}
+td.brig .person{display:inline-flex;align-items:center;gap:4px;margin:0 4px 4px 0}
+td.brig .x{border:0;background:none;color:var(--rt);cursor:pointer;padding:0 2px;font-size:13px;min-height:0}
+td.brig select{display:block;min-height:34px;margin-top:2px;max-width:220px}
+td.cmt{min-width:200px}
+td.cmt textarea{width:100%;min-width:180px;font:inherit;font-size:14px;padding:4px 6px;border:1px solid var(--bd);border-radius:4px;background:var(--bg);color:var(--tx);resize:vertical}
+/* «Лазерная резка» — из каркаса (1): последняя колонка (Отметить) закреплена справа */
+table.lz{min-width:0}
+.lz td:last-child,.lz th:last-child{position:sticky;right:0;box-shadow:-1px 0 0 var(--bd)}
+.lz td:last-child{background:var(--bg)}.lz th:last-child{background:var(--bg2)}
+.lz tr.done td{background:var(--db)}
+.ht{width:110px;min-height:36px;padding:4px 8px;background:var(--bg);border:1px solid var(--bd);border-radius:4px}
+/* Ведомости участков (трубный лазер, пила…): строка, которая ждёт предыдущую операцию, — бледнее;
+   маршрут — цепочка работ: сделанные зелёные, текущая работа участка обведена */
+.lz tr.wt td{color:var(--mu)}
+.route{display:flex;flex-wrap:wrap;gap:3px;align-items:center}
+.route span{display:inline-flex;align-items:center;height:22px;box-sizing:border-box;padding:0 6px;border-radius:4px;
+  border:1px solid var(--bd);font-size:12px;line-height:1}
+.route span.d{background:var(--db);color:var(--dt);border-color:var(--db)}
+.route span.cur{border-color:var(--pr);box-shadow:inset 0 0 0 1px var(--pr);font-weight:700}  /* без толстой рамки — та же высота */
+/* «Запуск в производство»: загрузка участков и ход работ по участкам */
+table.lnc td.c,table.lnc th.c{text-align:center}
+.lnc .done{color:var(--dt);font-weight:600}
+/* меню: сворачиваемая группа «Ведомости участков» (мастер) */
+details.grp>summary{list-style:none;cursor:pointer}
+details.grp>summary::-webkit-details-marker{display:none}
+details.grp>summary::before{content:"▸ ";color:var(--mu)}
+details.grp[open]>summary::before{content:"▾ "}
+.side a.it.sub2{padding-left:44px;font-size:13px}
+/* группа в меню (Ведомости участков): компактные строки под тонкой линией, спокойные счётчики, длинное — многоточием */
+details.grp .grp-l{margin:0 0 4px 16px;padding-left:6px;border-left:2px solid var(--bd)}
+details.grp .grp-l .it.sub{min-height:32px;padding:4px 8px;font-size:14px}
+details.grp .grp-l .it.sub2{min-height:28px;padding:2px 8px 2px 20px;font-size:13px;color:var(--mu)}
+details.grp .grp-l .it .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+details.grp .grp-l .it .n{font-size:11px;min-width:22px;padding:1px 6px;opacity:.85}
+details.grp .grp-l .it.idle{color:var(--mu)}
+details.grp .grp-l .it.on{font-weight:600}
+details.grp>summary.it{color:var(--tx)}                     /* заголовок группы — как соседние пункты, не синий */
+/* пункты меню — в одну строку: обрезается многоточием только название (.t), счётчик (.n) виден всегда */
+.side .it{white-space:nowrap;gap:6px}
+.side .it .t{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.side .it .n{flex:0 0 auto;margin-left:auto}
+/* «Документация» (IT): текст документа */
+.doc{max-width:1100px;line-height:1.5}
+.doc h2{font-size:22px;margin:4px 0 12px}.doc h3{font-size:18px;margin:22px 0 8px}
+.doc h4,.doc h5{font-size:16px;margin:16px 0 6px}
+.doc pre{background:var(--bg2);border:1px solid var(--bd);border-radius:4px;padding:8px 10px;overflow:auto;font-size:13px}
+.doc code{background:var(--bg2);padding:0 4px;border-radius:3px;font-size:90%}
+.doc ul,.doc ol{padding-left:22px}.doc li{margin:2px 0}
+/* «Журнал предъявления»: часть проекта — сворачиваемый блок */
+.sh-ord{margin:14px 0 4px;font-size:15px}
+details.jr{border:1px solid var(--bd);border-radius:6px;margin:0 0 8px;background:var(--bg)}
+details.jr>summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:10px 12px;cursor:pointer;list-style:none}
+details.jr>summary::-webkit-details-marker{display:none}
+details.jr>summary::before{content:"▸";color:var(--mu)}
+details.jr[open]>summary::before{content:"▾"}
+details.jr[open]>summary{border-bottom:1px solid var(--bd)}
+details.jr .tw{margin:0;border:0}
+details.jr>.jr-in{padding:10px 12px}  /* текст внутри свёрнутого блока — с отступом, как заголовок (25.11.2026) */
+/* подпись «ФИО, дата» одной ячейкой; заголовки групп колонок по центру */
+details.jr td.sign{white-space:nowrap;min-width:140px}
+details.jr td.sign b{font-weight:600}
+details.jr th.grp{text-align:center;background:var(--bg2)}
+details.jr th.grp .mu{font-weight:400;font-size:12px}
+details.hist>summary{cursor:pointer;font-size:12px;color:var(--mu)}
+details.hist .hint{white-space:normal;max-width:360px;margin:2px 0}
+/* ===== Страница проекта: шапка-карточка, ход проекта, вкладки ===== */
+.pcard{border:1px solid var(--bd);border-radius:8px;padding:14px 16px;margin:0 0 14px;background:var(--bg)}
+.pcard-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 16px;align-items:flex-start}
+.pcard h1{margin:0 0 4px}
+.pcard-sub{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;color:var(--mu)}
+.pcard-sub b{color:var(--tx)}
+.pcard-act{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pcard-info{display:flex;flex-wrap:wrap;gap:6px 24px;margin:12px 0 0;padding:10px 0 0;border-top:1px solid var(--bd)}
+.pcard-info div{display:flex;flex-direction:column;min-width:110px}
+.pcard-info span{font-size:12px;color:var(--mu)}
+.pcard-info i{font-style:normal;font-size:12px;color:var(--mu)}
+.pprog{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:12px 0 0}
+.pprog>div{border:1px solid var(--bd);border-radius:6px;padding:8px 10px;background:var(--bg2)}
+.pprog span{display:block;font-size:12px;color:var(--mu)}
+.pprog b{display:block;font-size:22px;line-height:1.2;margin:0 0 2px}
+details.more{position:relative}
+details.more>summary{list-style:none;min-width:40px;justify-content:center;font-size:18px}
+details.more>summary::-webkit-details-marker{display:none}
+.more-menu{position:absolute;right:0;top:44px;z-index:5;background:var(--bg);border:1px solid var(--bd);border-radius:6px;
+  padding:8px;box-shadow:0 4px 14px rgba(0,0,0,.12);white-space:nowrap}
+.ptabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:2px solid var(--bd);margin:4px 0 12px}
+.ptab{border:0;background:none;padding:10px 16px;font:inherit;font-size:15px;color:var(--mu);cursor:pointer;
+  border-bottom:3px solid transparent;margin-bottom:-2px;min-height:44px}
+.ptab.on{color:var(--tx);font-weight:600;border-bottom-color:var(--pr)}
+.ptab .n{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:10px;background:var(--bg2);
+  font-size:12px;font-weight:600;color:var(--mu)}
+.ptab .n.warn{background:var(--rb);color:var(--rt)}
+.prod-head h2{margin:4px 0 8px}
+.ptools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 6px}
+.ptools .find{min-height:40px;min-width:260px;flex:1 1 260px;max-width:420px;padding:0 10px;border:1px solid var(--bd);
+  border-radius:4px;background:var(--bg);color:var(--tx);font:inherit}
+.ptools .seg{display:flex;flex-wrap:wrap;gap:4px}
+p.legend{margin:0 0 8px}
+p.legend .chip{font-size:11px;padding:0 5px}
+table.mk .xc{display:none}
+table.mk.show-x .xc{display:table-cell}
+table.mk tr.nofind{display:none}
+table.mk[data-f=asm] tbody tr:not(.asm),table.mk[data-f=part] tbody tr:not(.k-part),
+table.mk[data-f=buy] tbody tr:not(.k-buy){display:none}
+.vk-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.vk-head h2{margin:4px 0}
+details.addpart{margin:12px 0}
+details.addpart>summary{cursor:pointer;font-weight:600}
+details.addpart form{margin-top:8px}
+@media (max-width:760px){.pcard-act{width:100%}.ptools .find{max-width:none}}
+/* ===== «Заказы в работе»: компактные карточки для руководителя производства (2 строки, без прокрутки вбок) ===== */
+.ord-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.ord-head h1{margin:0}
+.ord-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
+.ord-bar .ofind{min-height:40px;flex:1 1 240px;max-width:380px;padding:0 10px;border:1px solid var(--bd);border-radius:6px;
+  background:var(--bg);color:var(--tx);font:inherit}
+.ord-bar .seg{display:flex;flex-wrap:wrap;gap:4px}
+.ocard{border:1px solid var(--bd);border-left:5px solid var(--db);border-radius:8px;padding:8px 12px;margin:0 0 8px;background:var(--bg)}
+.ocard.warn{border-left-color:var(--rb)}
+.ocard.hl{box-shadow:0 0 0 2px var(--pr)}
+.ocard-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:6px 16px}
+.ocard-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-width:200px;flex:1 1 260px}
+.ocard-name a b{font-size:18px}
+.ocard-name .oname{font-weight:600}
+.ocard-prog{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:flex-start}
+.mini{display:grid;grid-template-columns:auto;min-width:120px;font-size:12px}
+.mini span{color:var(--mu)}
+.mini i{display:block;height:6px;border-radius:3px;background:var(--bg2);overflow:hidden;margin:2px 0}
+.mini i b{display:block;height:100%;background:var(--dt)}
+.mini em{font-style:normal;font-weight:600}
+details.stn-d>summary{list-style:none;cursor:pointer}
+details.stn-d>summary::-webkit-details-marker{display:none}
+details.stn-d .stn{display:flex;flex-wrap:wrap;gap:0 8px;max-width:240px;font-size:11px;color:var(--mu);
+  padding:4px 6px;margin-top:2px;background:var(--bg2);border-radius:4px}
+.ocard-body{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin:6px 0 0;padding:6px 0 0;border-top:1px dashed var(--bd)}
+.ofield{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
+.ofield>label{font-size:12px;color:var(--mu)}
+.ofield input[type=date],.ofield select,.ofield input[type=text]{min-height:36px;font-size:15px;padding:0 8px;
+  border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--tx)}
+.ofield.cmt{flex:1 1 220px}
+.ofield.cmt input{flex:1 1 auto;min-width:160px}
+.ofield.brig .person{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:14px;
+  background:var(--db);color:var(--dt);font-size:14px}
+.ofield.brig .x{border:0;background:none;color:inherit;cursor:pointer;font-size:13px;padding:0 2px;min-height:0}
+table.ocf{margin-top:6px;width:auto}
+.ocard.done-card{border-left-color:var(--bd)}
+.ord-bar .years{flex-wrap:wrap}
+.ord-bar .years a{gap:4px}
+.ord-bar .afind{display:flex;flex:1 1 260px;gap:6px;align-items:center}
+.brief-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;font-size:18px;margin:6px 0 8px}
+.brief-h .mu{font-size:14px;font-weight:400}
+details.brief-otk{margin:0 0 8px}
+.brief-notes .bnote{margin:0 0 10px}
+.brief-notes .bnote input[type=text]{width:100%;min-height:40px;font:inherit;font-size:15px;padding:0 10px;
+  border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--tx)}
+.notes-list{display:block;max-width:360px}.notes-list div{margin:2px 0;white-space:nowrap}
+.notes-list b.yes{color:var(--dt)}.notes-list b.no{color:var(--mu)}
+
+
+details.brief-otk input[type=date]{min-height:36px;font-size:15px}
+details.brief-otk .pdate{display:inline-flex;gap:6px;align-items:center}
+details.brief-otk .addotk{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
+details.brief-otk .addotk select{min-height:36px;max-width:460px}
+/* ===== «Производство: обзор» (координатор): сводка и полосы загрузки ===== */
+.hr-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:12px 0}
+.hr-tiles>div{border:1px solid var(--bd);border-radius:8px;padding:10px 12px;background:var(--bg)}
+.hr-tiles b{display:block;font-size:26px;line-height:1.1}
+.hr-tiles span{font-size:13px;color:var(--mu)}
+.hr-tiles .alert{border-color:var(--rb);background:var(--rb)}
+.hr-tiles .alert b,.hr-tiles .alert span{color:var(--rt)}
+.hr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin:0 0 14px}
+.hr-panel{border:1px solid var(--bd);border-radius:8px;padding:10px 14px;background:var(--bg)}
+.hr-panel h2{font-size:16px;margin:2px 0 10px}.hr-panel h2 .mu{font-size:13px;font-weight:400}
+.hbar{display:grid;grid-template-columns:minmax(110px,150px) 1fr minmax(120px,auto);align-items:center;gap:8px;
+  padding:4px 0;cursor:default}
+.hbar:hover{background:var(--bg2)}
+.hb-l{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hb-t{height:10px;background:var(--bg2);border-radius:5px;overflow:hidden}
+.hb-t i{display:block;height:100%;background:var(--pr);border-radius:0 4px 4px 0;min-width:2px}
+.hb-v{font-size:13px;white-space:nowrap}.hb-v em{font-style:normal;color:var(--mu)}
+.warn-t{color:var(--rt)}
+.team{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px 16px;margin:0 0 6px}
+.team div{display:flex;flex-direction:column}.team span{font-size:12px;color:var(--mu)}
+/* «Команда проекта»: компактные карточки — инициалы, имя, роль под ним; не назначенные — одной тихой строкой */
+.team2{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+.team2 .tm{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--bd);border-radius:8px;
+  background:var(--bg);min-width:0}
+.team2 .av{flex:0 0 32px;width:32px;height:32px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;
+  background:var(--pb);color:var(--pr);font-style:normal;font-weight:700;font-size:13px}
+.team2 .tm>div{display:flex;flex-direction:column;min-width:0}
+.team2 .tm b{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.team2 .tm span{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tm-empty{margin:10px 0 0;font-size:13px;color:var(--mu)}
+.team2 .tm{position:relative}
+.team2 .tm-x{margin-left:auto}
+.team2 .tm-x button{border:0;background:none;color:var(--mu);font-size:18px;line-height:1;cursor:pointer;padding:0 4px}
+.team2 .tm-x button:hover{color:var(--rt)}
+form.tm-add{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin:10px 0 0}
+form.tm-add label{font-size:13px;color:var(--mu);min-width:150px}
+/* «Дополнительные операции»: отметки по работам в строке проекта («ТР 3/5») и кнопки «Отметить все …» */
+.xchips{display:inline-flex;flex-wrap:wrap;gap:4px}
+.xchips .xc{font-size:12px;padding:1px 7px;border-radius:10px;background:var(--wb,#fff4d6);color:var(--tx);white-space:nowrap}
+.xchips .xc.ok{background:var(--db);color:var(--dt)}
+.xchips .xc b{font-weight:700}
+.xall{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+/* «Запуск в производство»: ждущие запуска — акцентная полоса и одна заметная кнопка; участки — отметки «ЛР 3/14» */
+.ocard.lc.todo{border-left-color:var(--pr)}
+.ocard.lc .lc-act{display:flex;align-items:center;gap:8px}
+.ocard.lc .lc-act .btn{min-height:38px;padding:0 16px;font-weight:600}
+.ocard.lc .lc-st{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:6px 0 0;padding:6px 0 0;border-top:1px dashed var(--bd);font-size:13px}
+.hr-tiles.ld>div i{display:block;font-style:normal;font-size:12px;color:var(--mu);margin-top:2px}
+.hr-tiles.ld>div.idle b{color:var(--mu)}
+/* «Запуск»: плашки-счётчики вместо больших плиток, блоки во всю ширину, «отменить запуск» — тихо */
+.stat-pills{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+.stat-pills .sp-i{display:inline-flex;align-items:baseline;gap:6px;padding:6px 14px;border:1px solid var(--bd);border-radius:20px;
+  background:var(--bg);font-size:14px;color:var(--mu)}
+.stat-pills .sp-i b{font-size:18px;color:var(--tx)}
+.stat-pills .sp-i.hot{border-color:var(--pr);background:var(--pb);color:var(--pr)}
+.stat-pills .sp-i.hot b{color:var(--pr)}
+details.box.wide{max-width:none}
+.ocard.lc .lc-st.ocard-prog .mini{min-width:130px}
+.lc-undo{border:0;background:none;padding:0;font:inherit;font-size:13px;color:var(--mu);text-decoration:underline dotted;cursor:pointer}
+.lc-undo:hover{color:var(--rt)}
+/* ведомости участков и лазер: шапка строкой, требования — тихим блоком, компактная таблица, справа закреплённая
+   «отметка» (состояние, сделано / план, поле и «Отметить») */
+.sheet-hdr{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 8px;font-size:14px}
+.sheet-hdr i{font-style:normal;font-size:12px;color:var(--mu);margin-right:4px}
+.sheet-req{margin:0 0 10px;padding:8px 12px;border-left:3px solid var(--bd);background:var(--bg2);border-radius:0 6px 6px 0;
+  font-size:13px;color:var(--mu)}
+.stat-pills a.sp-i{text-decoration:none;cursor:pointer}
+.stat-pills a.sp-i:hover{border-color:var(--pr)}
+.stat-pills .sp-i.on{border-color:var(--pr);box-shadow:inset 0 0 0 1px var(--pr);color:var(--tx)}
+table.lz.sheet{font-size:13px}
+/* заголовки переносятся по словам («Следующая / операция») — ширину колонки задаёт содержимое, а не заголовок */
+table.lz.sheet th{font-size:12px;font-weight:600;color:var(--mu);white-space:normal;line-height:1.2;vertical-align:bottom;
+  hyphens:manual;min-width:0}
+table.lz.sheet th.act-h{white-space:nowrap}
+.mu.sm,.sm.mu{font-size:12px}
+details.ogroup-vk>summary .mini{min-width:140px;margin-right:10px}
+details.asm-o .asm-brig{margin:6px 14px 8px}
+/* «Маршрутная карта»: два поиска, подсветка найденной строки, кнопки-плашки фильтров */
+.rc-find{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;margin:4px 0 10px}
+.rc-find label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mu)}
+.rc-find input{height:40px;min-width:220px;box-sizing:border-box;padding:0 12px;border:1px solid var(--bd);border-radius:8px;
+  background:var(--bg);color:var(--tx);font:inherit;font-size:16px}
+.rc-find input:focus{border-color:var(--pr);outline:2px solid var(--pb)}
+.rc-hit{font-size:13px;padding-bottom:10px}
+button.sp-i{font:inherit;cursor:pointer}
+table.rc tr.hl td{background:#fff3c4 !important}
+table.rc tr.hl-cur td{background:#ffe08a !important;box-shadow:inset 0 2px 0 #e0a800,inset 0 -2px 0 #e0a800}
+table.rc tr.hl-cur td.lvc{box-shadow:inset 4px 0 0 var(--lc),inset 0 2px 0 #e0a800,inset 0 -2px 0 #e0a800}
+table.rc .xc{font-size:11px;padding:0 6px;margin-left:4px;border-radius:10px}
+/* предпросмотр загрузки: предупреждения — красной полосой; блок решения — внизу, одна заметная кнопка */
+details.warnb{border-left:4px solid var(--rt)}
+details.warnb .warn-l{margin:0 16px 12px 34px;padding:0;font-size:14px}
+details.warnb .warn-l li{margin:0 0 4px}
+.confirm-b{display:flex;flex-direction:column;gap:10px;margin-top:12px;border-left:4px solid var(--pr)}
+.confirm-b .cf-row select{min-height:36px;margin-left:8px}
+.confirm-b .cf-act{display:flex;align-items:center;gap:16px}
+.confirm-b .cf-act .btn{min-height:42px;padding:0 22px;font-size:15px;font-weight:600}
+/* «Загрузка проекта»: «⋯» у карточки — как небольшие кнопки */
+details.pmore>summary.fl{min-height:30px;height:30px;width:34px;padding:0;display:inline-flex;align-items:center;
+  justify-content:center;border-radius:8px;font-size:16px}
+table.rc td.cmc{position:relative;white-space:nowrap}
+table.rc details.rcq>summary{list-style:none;cursor:pointer}
+table.rc details.rcq>summary::-webkit-details-marker{display:none}
+table.rc details.rcq .q{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;
+  border:1px solid var(--bd);color:var(--pr);font-weight:700}
+table.rc details.rcq .q:hover{border-color:var(--pr);background:var(--pb)}
+table.rc .rcq-f{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+table.rc .rcq-f label{display:flex;gap:6px;align-items:center;font-size:13px}
+table.rc .rcq-f textarea{font:inherit;font-size:13px;padding:6px 8px;border:1px solid var(--bd);border-radius:6px;
+  background:var(--bg);color:var(--tx);resize:vertical}
+table.lz.sheet td.lvc{box-shadow:inset 4px 0 0 var(--lc);padding-left:12px}  /* уровень сборки — полосой */
+/* размер текстом (Ø550/Ø173, «заготовка учтена в поз.181») — обычным шрифтом, но с переносом в узкой колонке */
+table.lz.sheet td.txt{max-width:110px;white-space:normal;line-height:1.25;overflow-wrap:anywhere}
+table.lz.sheet td{padding-top:6px;padding-bottom:6px;vertical-align:middle}
+table.lz.sheet td.c,table.lz.sheet th.c{text-align:center}
+table.lz.sheet td.sm{font-size:12px;max-width:220px}
+table.lz.sheet .opc{display:inline-block;padding:0 6px;border:1px solid var(--bd);border-radius:4px;font-size:12px;color:var(--mu)}
+table.lz.sheet .ht{width:104px;min-height:30px;font-size:13px}
+table.lz.sheet .act-h{min-width:230px}
+table.lz.sheet .mk{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+table.lz.sheet .mk-q{font-weight:600;white-space:nowrap}
+table.lz.sheet .mk-f{display:inline-flex;gap:4px;align-items:center}
+table.lz.sheet .mk-f input{width:64px;height:30px;box-sizing:border-box;border:1px solid var(--bd);border-radius:6px;
+  background:var(--bg);color:var(--tx);font:inherit;padding:0 6px}
+table.lz.sheet tr.done td{background:color-mix(in srgb,var(--db) 55%,transparent)}
+table.lz.sheet tr.done td.act-c{background:var(--db)}
+/* «Металл в производстве»: осталось / нужно и полоса «ушло в резку» */
+.mat-tiles .lvt em{display:block;font-style:normal;font-size:12px;color:var(--mu)}
+i.mbar{display:block;height:6px;border-radius:3px;background:var(--bg2);margin-top:6px;overflow:hidden;min-width:80px}
+i.mbar b{display:block;height:100%;background:var(--lc,var(--pr))}
+/* «Команда» внутри карточки проекта («Проекты в производстве») — компактно, под чертой */
+.ocard details.tmini{margin:8px 0 0;border-top:1px dashed var(--bd)}
+.ocard details.tmini>summary{min-height:36px;padding:6px 0;font-size:14px}
+.ocard details.tmini>summary>b{font-size:14px}
+.ocard details.tmini>summary:hover{background:none}
+.ocard details.tmini>:not(summary){margin:0 0 8px}
+.ocard details.tmini[open]>summary{border-bottom:0;margin-bottom:6px}
+form.tm-add select{height:32px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--tx);font:inherit;
+  font-size:14px;padding:0 8px;min-width:220px}
+/* «Загрузка проекта»: крупная область выбора файла */
+.dropzone{position:relative;border:2px dashed var(--pr);border-radius:10px;background:var(--bg2);margin:12px 0 14px;
+  transition:background .15s}
+.dropzone:hover,.dropzone.over{background:var(--db)}
+.dropzone label{display:flex;flex-direction:column;gap:4px;padding:22px 20px;cursor:pointer;text-align:center}
+.dropzone label b{font-size:18px;color:var(--pr)}
+.dropzone input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer}
+.ogroup .sh-ord{margin:12px 0 6px}
+.pprog2{margin:10px 0 0;padding:8px 0 0;border-top:1px solid var(--bd)}
+.ocard .found{margin-top:4px;font-size:13px;color:var(--pr)}
+.prod-head h2{font-size:17px}
+.prod-head .hdr{margin:0 0 4px}
+/* Таблица состава: тихая панель инструментов */
+.ptools.quiet{gap:6px 10px}
+.ptools .pill{display:inline-flex;border:1px solid var(--bd);border-radius:18px;overflow:hidden;background:var(--bg)}
+.ptools .pill button{border:0;background:none;padding:6px 12px;font:inherit;font-size:13px;color:var(--mu);cursor:pointer;min-height:34px}
+.ptools .pill button+button{border-left:1px solid var(--bd)}
+.ptools .pill button.on{background:var(--pr);color:var(--prt)}
+.ptools .lnk{border:0;background:none;color:var(--pr);font:inherit;font-size:13px;cursor:pointer;padding:4px 2px;min-height:0}
+.ptools .lnk:hover{text-decoration:underline}
+.ptools .sp{flex:1 1 auto}
+/* Уровень сборки — приглушённая полоса слева у № чертежа (пастель, без красного: красный — для проблем) */
+:root{--lv1:#a99bd4;--lv2:#8fb3d9;--lv3:#94c4a8;--lv4:#d6bf8f;--lv5:#d4a3b0;--lv6:#8cc2c2;--lv7:#b0b7bf}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--lv1:#7d6fb0;--lv2:#5f86ad;--lv3:#5f957a;--lv4:#a58f5f;--lv5:#a6717e;--lv6:#5a9494;--lv7:#7d858d}}
+:root[data-theme="dark"]{--lv1:#7d6fb0;--lv2:#5f86ad;--lv3:#5f957a;--lv4:#a58f5f;--lv5:#a6717e;--lv6:#5a9494;--lv7:#7d858d}
+table.mk td.dr.lv1{box-shadow:inset 4px 0 0 var(--lv1)}table.mk td.dr.lv2{box-shadow:inset 4px 0 0 var(--lv2)}
+table.mk td.dr.lv3{box-shadow:inset 4px 0 0 var(--lv3)}table.mk td.dr.lv4{box-shadow:inset 4px 0 0 var(--lv4)}
+table.mk td.dr.lv5{box-shadow:inset 4px 0 0 var(--lv5)}table.mk td.dr.lv6{box-shadow:inset 4px 0 0 var(--lv6)}
+table.mk td.dr.lv7{box-shadow:inset 4px 0 0 var(--lv7)}
+table.mk td.dr{padding-left:10px}
+.lvdot{display:inline-block;min-width:16px;padding:0 4px;margin-left:2px;border-radius:3px;font-size:11px;text-align:center;color:var(--tx)}
+.lvdot.lv1{background:var(--lv1)}.lvdot.lv2{background:var(--lv2)}.lvdot.lv3{background:var(--lv3)}.lvdot.lv4{background:var(--lv4)}
+.lvdot.lv5{background:var(--lv5)}.lvdot.lv6{background:var(--lv6)}.lvdot.lv7{background:var(--lv7)}
+/* Состав изделия: компактно, без прокрутки вбок */
+table.mk th,table.mk td{padding:7px 10px}
+table.mk td.clip{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px}
+table.mk td.c-material{max-width:240px}table.mk td.c-blank{max-width:130px}
+table.mk td.c-mat_note,table.mk td.c-note{max-width:150px}table.mk td.c-name{max-width:190px}
+table.mk td.opsc .all{display:none}table.mk td.opsc.open .all{display:inline}table.mk td.opsc.open .one{display:none}
+.opsx{border:0;background:none;color:var(--pr);font:inherit;font-size:12px;cursor:pointer;padding:0 4px;min-height:0}
+.opsx:hover{text-decoration:underline}
+/* дерево сборок */
+table.mk .tw-t{display:inline-block;width:16px;color:var(--mu);cursor:pointer;user-select:none}
+table.mk tr.tw-p td.dr{font-weight:600}
+table.mk tr.tree-hide{display:none}
+/* Блок изделия — одна строка: название, технолог / конструктор, справа выбор конструктора */
+.prod-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin:4px 0 6px}
+.prod-head h2{margin:0;font-size:17px}
+.prod-head .hdr{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0;padding:0;border:0;background:none}
+.prod-head .hdr div{display:flex;gap:6px;align-items:baseline}
+.prod-head .hdr span{font-size:12px;color:var(--mu)}
+.prod-head .hdr b{font-size:14px;font-weight:600}
+.prod-head .designer-pick{margin-left:auto;display:flex;gap:6px;align-items:center}
+.prod-head .designer-pick select{min-height:34px;font-size:13px;padding:0 6px;border:1px solid var(--bd);border-radius:6px;
+  background:var(--bg);color:var(--tx)}
+/* «Детали ВК»: цепочка шагов (щелчок — фильтр) и путь детали точками */
+.pipe{display:flex;flex-wrap:wrap;align-items:stretch;gap:4px;margin:10px 0 12px}
+.pstep{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:96px;padding:8px 12px;
+  border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--mu);text-decoration:none}
+.pstep b{font-size:22px;line-height:1.1;color:var(--mu)}
+.pstep span{font-size:13px}
+.pstep.has b{color:var(--tx)}
+.pstep.hot{border-color:var(--rb);background:var(--rb)}.pstep.hot b,.pstep.hot span{color:var(--rt)}
+a.pstep:hover{border-color:var(--pr)}
+.pstep.on{border-color:var(--pr);box-shadow:0 0 0 2px var(--pr) inset}
+.parr{display:flex;align-items:center;color:var(--mu);font-style:normal;font-size:20px;padding:0 2px}
+.seg.small .fl{min-height:32px;font-size:13px;padding:0 10px}
+.track{display:inline-flex;gap:5px;align-items:center}
+.track i{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid var(--bd);background:var(--bg)}
+.track i.t-d{background:var(--dt);border-color:var(--dt)}
+.track i.t-c{border-color:var(--pr);box-shadow:0 0 0 2px var(--bg),0 0 0 3px var(--pr)}
+details.jr>summary .sp{flex:1 1 auto}
+details.jr>summary .lnk{border:0;background:none;color:var(--pr);font-size:13px;text-decoration:none}
+table.vkt td.act-c{white-space:nowrap}
+/* Журнал ОТК: простая строка — позиция, путь, одно действие */
+table.jt td{vertical-align:top}
+table.jt .jpos{min-width:220px}
+table.jt tr.js-check{background:color-mix(in srgb,var(--pb) 35%,transparent)}
+.track i.v-pass{background:var(--dt);border-color:var(--dt)}
+.track i.v-rework{background:#d9a441;border-color:#d9a441}
+.track i.v-fail{background:var(--rt);border-color:var(--rt)}
+.vform{display:flex;flex-direction:column;gap:4px}
+.vbtns{display:flex;flex-wrap:wrap;gap:6px}
+.vb{min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);font:inherit;
+  font-size:15px;font-weight:600;cursor:pointer}
+.vb.ok{color:var(--dt);border-color:var(--dt)}.vb.ok:hover{background:var(--db)}
+.vb.rw{color:#8a6414;border-color:#d9a441}.vb.rw:hover{background:#fbf0d9}
+.vb.no{color:var(--rt);border-color:var(--rt)}.vb.no:hover{background:var(--rb)}
+details.vextra>summary,details.jmore>summary{cursor:pointer;font-size:12px;color:var(--pr)}
+details.vextra input{min-height:32px;margin:4px 4px 0 0;padding:0 8px;border:1px solid var(--bd);border-radius:6px;
+  background:var(--bg);color:var(--tx);font:inherit;font-size:13px}
+details.jmore div{font-size:13px;margin:2px 0}
+.dform{display:flex;gap:6px;margin:0 0 4px}.dform input{min-height:34px;min-width:200px;padding:0 8px;border:1px solid var(--bd);
+  border-radius:6px;background:var(--bg);color:var(--tx);font:inherit;font-size:14px}
+details.addc>summary{cursor:pointer;color:var(--pr);font-size:14px;list-style:none}
+details.addc>summary.btn{display:inline-flex;align-items:center;color:inherit}
+details.addc>summary::-webkit-details-marker{display:none}
+details.addc[open]>summary.btn{background:var(--bg2)}
+details.addc .act{display:flex;gap:6px;margin-top:6px}details.addc select{max-width:420px;min-height:36px}
+/* Комментарии к позиции: значок в строке, по щелчку — всплывающий блок */
+table.mk td.cmc{position:relative;white-space:nowrap}
+details.cmd>summary{list-style:none;cursor:pointer;font-size:13px}
+details.cmd>summary::-webkit-details-marker{display:none}
+details.cmd .cmpop{position:absolute;z-index:6;right:0;top:100%;width:340px;background:var(--bg);border:1px solid var(--bd);
+  border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.14);padding:8px 10px;white-space:normal;font-size:13px}
+details.cmd .cmpop div{margin:0 0 6px}
+details.cmd .cmpop form{display:flex;gap:6px}details.cmd .cmpop input{flex:1;min-height:34px;padding:0 8px;
+  border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--tx);font:inherit;font-size:13px}
+/* «Запустить заказ»: шаги-блоки, каждый сворачивается */
+.steps{display:flex;flex-direction:column;gap:10px}
+details.step>summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none;font-size:16px}
+details.step>summary::-webkit-details-marker{display:none}
+details.step>summary::after{content:"▾";margin-left:auto;color:var(--mu)}
+details.step:not([open])>summary::after{content:"▸"}
+details.step[open]>summary{margin-bottom:10px}
+.btn.bsm{min-height:30px;padding:0 12px;font-size:13px}
+/* кнопка-файл (<label class="btn">) и ссылка-кнопка — та же высота, что у <button> */
+label.btn,a.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;text-decoration:none;vertical-align:middle}
+/* Шапка проекта: все действия одной высоты и вида (ссылка, кнопка-файл, «⋯») */
+.pcard-act{gap:8px}
+.pcard-act form.inl{display:contents}
+.pcard-act .btn,.pcard-act details.more>summary{display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  box-sizing:border-box;height:34px;min-height:34px;padding:0 14px;border-radius:8px;font-size:14px;font-weight:500;
+  line-height:1;white-space:nowrap;text-decoration:none;transition:background .15s,border-color .15s}
+.pcard-act .btn.sec{border:1px solid var(--bd);color:var(--pr);background:var(--bg)}
+.pcard-act .btn.sec:hover,.pcard-act details.more>summary:hover,.pcard-act details.more[open]>summary{border-color:var(--pr);background:var(--pb)}
+.pcard-act .btn .ic{font-size:15px;line-height:1;opacity:.8}
+.pcard-act details.more>summary{width:34px;padding:0;border:1px solid var(--bd);background:var(--bg);color:var(--pr);font-size:18px;letter-spacing:1px}
+details.step .sn{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;
+  background:var(--pb);color:var(--pr);font-weight:700;font-size:14px}
+/* NDT — контроль швов: карточки как в «Сводной»; швы по чертежам сборок */
+.ndt-act{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.ndt-act .btn,.ndt-act label.btn{min-height:32px;font-size:13px}
+details.ndt-g>summary{list-style:none;cursor:pointer}
+details.ndt-g>summary::-webkit-details-marker{display:none}
+details.ndt-g>summary .ocard-name>b::before{content:"▸ ";color:var(--mu);font-weight:400}
+details.ndt-g[open]>summary .ocard-name>b::before{content:"▾ "}
+details.ndt-g[open]>summary{margin-bottom:8px}
+.ndt-route{display:flex;flex-wrap:wrap;gap:3px;font-size:12px}
+.ndt-route span{padding:1px 6px;border-radius:5px;background:var(--bg2,#f1f3f5);color:var(--mu)}
+.ndt-route span.rc{background:var(--db);color:var(--dt);font-weight:600}
+table.ndt-t td{vertical-align:top}
+details.ndt-meta>summary{cursor:pointer}
+section.ndt-note{padding:8px 12px}
+.ndt-kv{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:4px}
+.ndt-kv div{display:flex;gap:6px;align-items:baseline}.ndt-kv span{color:var(--mu);font-size:13px}
+details.ndt-meta .hdr{margin-top:8px}
+/* Материалы (итоги по материалам): плитки и группы с цветом уровня маршрутки (--lc) */
+.ptab-mat{margin-left:22px}
+/* краткий вид проекта: блоки свёрнуты в одну строку с итогом, щелчок — подробности.
+   Все блоки (Проверка ОТК, Детали ВК, Команда, Комментарии) — одной высоты, одна стрелка, один шрифт заголовка */
+details.box.bfold{padding:0;margin:0 0 8px}
+details.bfold>summary{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;min-height:48px;box-sizing:border-box;
+  padding:10px 16px;cursor:pointer;list-style:none;font-size:15px}
+details.bfold>summary::-webkit-details-marker{display:none}
+details.bfold>summary::marker{content:""}
+details.bfold>summary>b{display:inline-flex;align-items:center;gap:8px;font-size:16px;font-weight:600;color:var(--pr)}
+details.bfold>summary>b::before{content:"";width:7px;height:7px;border-right:2px solid var(--mu);border-bottom:2px solid var(--mu);
+  transform:rotate(-45deg);transition:transform .15s;margin-right:2px}
+details.bfold[open]>summary>b::before{transform:rotate(45deg)}
+details.bfold>summary:hover{background:var(--bg2)}
+details.bfold>summary .mu{font-size:14px}
+details.bfold>:not(summary){margin:0 16px 14px}
+details.bfold[open]>summary{border-bottom:1px solid var(--bd);margin-bottom:12px}
+.mat-tiles{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 4px}
+.mat-tiles .lvt{border:1px solid var(--bd);border-left:5px solid var(--lc);border-radius:8px;padding:6px 12px;background:var(--bg);min-width:120px}
+.mat-tiles .lvt b{display:block;font-size:18px}.mat-tiles .lvt span{color:var(--mu);font-size:13px}
+details.mgrp{border:1px solid var(--bd);border-left:5px solid var(--lc);border-radius:8px;margin:0 0 6px;background:var(--bg)}
+details.mgrp>summary{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding:8px 12px;cursor:pointer;list-style:none}
+details.mgrp>summary::-webkit-details-marker{display:none}
+details.mgrp>summary b::before{content:"▸ ";color:var(--mu);font-weight:400}
+details.mgrp[open]>summary b::before{content:"▾ "}
+details.mgrp .mtot{margin-left:auto;font-weight:600}
+details.mgrp .tw{margin:0 10px 10px}
+table.mtab td.r,table.mtab th.r{text-align:right}
+details.mat-launch>summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+details.mat-launch[open]>summary{margin-bottom:8px}
+/* Входной контроль ВК: результат + комментарий + «Подтвердить» в одну строку; итог — текстом */
+form.qcf{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+form.qcf select,form.qcf input[type=text]{height:36px;box-sizing:border-box;border:1px solid var(--bd);border-radius:6px;
+  background:var(--bg);color:var(--tx);font:inherit;font-size:14px;padding:0 8px}
+form.qcf input[type=text]{flex:0 0 190px;width:190px}
+form.qcf .btn{height:36px;min-height:36px}
+form.qcf.is-pass select{border-color:var(--dt);color:var(--dt)}
+form.qcf.is-fail select,form.qcf.is-fail input[type=text]{border-color:var(--rt)}
+form.qcf.is-fail select{color:var(--rt)}
+.qc-res{font-size:13px;margin-top:4px}.qc-res.ok{color:var(--dt)}.qc-res.no{color:var(--rt);font-weight:600}
+.qc-res .mu{font-weight:400;margin-left:4px}
+/* строка, к которой только что применили изменение */
+tr.hl td{background:var(--db)}
+/* поле пароля с кнопками «Показать» / «Придумать» и одноразовый показ нового пароля */
+.pw{display:flex;gap:6px;align-items:center}.pw input{flex:1 1 auto;min-width:140px}
+.pwshow{font-family:Consolas,"Courier New",monospace;font-size:18px;font-weight:600;letter-spacing:1px;user-select:all}
+/* «Шаблоны модулей»: цвет режима — сразу видно, кто изменяет */
+select.mode{min-height:34px;padding:2px 4px;font-size:14px}
+select.m-edit{background:var(--db);color:var(--dt);font-weight:600}
+select.m-view{background:var(--wb);color:var(--wt)}
+table.tpl .noacc{opacity:.55}
+td.cf form.cfv{display:flex;gap:4px;align-items:center}
+td.cf input[type=text]{min-height:34px;width:140px}
+/* «Права доступа»: галочки по центру, заголовки отделов переносятся */
+table.rights th.c,table.rights td.c{text-align:center;white-space:normal;min-width:90px}
+table.rights input[type=checkbox]{width:20px;height:20px;cursor:pointer}
+table.mk.no-nr .stk.dr{left:0}
+/* «Режим правки» таблицы изделия: колонки, которые отдел может менять, подсвечены */
+table.mk.editing th.ed{background:var(--db);color:var(--dt)}
+table.mk.editing td.ed .v{display:none}
+table.mk td.ed input.e{min-height:32px;width:100%;min-width:110px;padding:2px 6px;font-size:14px}
+/* режим «Только сборки СБО» */
+table.mk.asm-only tbody tr:not(.asm){display:none}
+
+/* ===== разные мониторы ===== */
+/* широкие экраны (Full HD и больше): страница на всю ширину */
+@media (min-width:1900px){.pg{max-width:none}}
+/* ноутбуки и небольшие мониторы: меню уже, второстепенные колонки списков скрыты; таблица изделия — с прокруткой вбок */
+@media (max-width:1199px){.side{width:220px}.wide-only{display:none}}
+/* планшеты и телефоны: меню выезжает по кнопке «Меню» (правило выше), отступы меньше */
+@media (max-width:760px){.sumry div{min-width:calc(50% - 4px)}.ctx select{flex:1 1 auto}.tw.scroll{max-height:none}
+  table.mk .stk{position:static;box-shadow:none}}
+/* единая высота строки действий (журнал, ВК, снабжение): поле, выбор и небольшая кнопка — 30px */
+form.qcf select,form.qcf input[type=text]{height:30px;font-size:13px}
+form.qcf .btn{height:30px;min-height:30px}
+.dform input{min-height:30px;font-size:13px}
+/* «Производство: обзор»: заголовок списка заказов над поиском */
+h2.ov-h{font-size:17px;margin:18px 0 8px}
+/* ===== Администрирование: матрицы «Права доступа» / «Шаблоны модулей», «Операции и отделы» ===== */
+.adm-wrap{overflow:auto;max-height:calc(100vh - 250px);border:1px solid var(--bd);border-radius:10px;background:var(--bg)}
+table.adm-m{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;font-size:13px}
+table.adm-m th,table.adm-m td{border-bottom:1px solid var(--bd);padding:4px 6px;text-align:center;vertical-align:middle;background:var(--bg)}
+table.adm-m thead th{position:sticky;top:0;z-index:2;background:var(--bg2);font-weight:600;font-size:12px;color:var(--mu);
+  vertical-align:bottom;width:84px;min-width:84px;max-width:84px;line-height:1.2;white-space:normal}
+table.adm-m thead th span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+table.adm-m .adm-c0{position:sticky;left:0;z-index:1;text-align:left;min-width:240px;max-width:320px;white-space:normal;
+  border-right:1px solid var(--bd)}
+table.adm-m thead .adm-c0{z-index:3;color:var(--tx);font-size:13px}
+table.adm-m tbody tr:hover td{background:var(--bg2)}
+table.adm-m td.adm-col,table.adm-m th.adm-col{background:var(--bg2)}
+table.adm-m tr.adm-sec td{background:var(--bg2);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.03em;
+  color:var(--mu);padding:8px 10px 4px}
+table.adm-m input[type=checkbox]{width:18px;height:18px;cursor:pointer}
+table.adm-m td.adm-ch{background:var(--pb)!important}
+table.adm-tpl thead th{width:104px;min-width:104px;max-width:104px}
+table.adm-tpl select.mode{min-height:28px;height:28px;width:96px;font-size:12px;padding:0 2px}
+table.adm-tpl .noacc{display:none}
+table.adm-tpl.adm-showall .noacc{display:table-cell;opacity:.5}
+.adm-tg{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--mu);cursor:pointer}
+.adm-save{position:sticky;bottom:0;z-index:4;display:flex;align-items:center;justify-content:flex-end;gap:14px;margin-top:10px;
+  padding:10px 14px;background:var(--bg);border:1px solid var(--bd);border-radius:10px;box-shadow:0 -4px 12px rgba(0,0,0,.06)}
+.adm-save .adm-n-on{color:var(--pr);font-weight:600}
+.adm-save .btn{min-height:38px}
+.adm-save .btn:disabled{opacity:.45;cursor:default}
+nav.adm-mods{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px}
+nav.adm-mods a{padding:5px 12px;border:1px solid var(--bd);border-radius:16px;font-size:13px;color:var(--tx);text-decoration:none;background:var(--bg)}
+nav.adm-mods a:hover{border-color:var(--pr)}
+nav.adm-mods a.on{background:var(--pr);border-color:var(--pr);color:var(--prt)}
+form.adm-add{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 16px 12px}
+form.adm-add input[type=text],form.adm-add select,form.adm-add input[type=number]{height:30px;font-size:13px;padding:0 8px;
+  border:1px solid var(--bd);border-radius:6px}
+form.adm-add input[type=text]{flex:1 1 220px;min-width:160px}
+form.adm-add .adm-code{flex:0 0 110px;min-width:0}
+form.adm-add .adm-ord{width:64px}
+table.adm-own{margin:0 16px 12px;width:calc(100% - 32px)}
+table.adm-own form.adm-add{margin:0}
+.lc-undo.dgt{color:var(--rt)}
+.stat-pills button.sp-i{font:inherit;font-size:14px;cursor:pointer}
+.stat-pills button.sp-i:hover{border-color:var(--pr)}
+table.adm-ops td{vertical-align:top}
+table.adm-ops tr.adm-chr td{background:var(--pb)}
+table.adm-ops details.pick>summary{font-size:12px;color:var(--pr);cursor:pointer}
+/* Администрирование: формы в сетку, одноразовый пароль, карточка сотрудника */
+.adm-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px 16px;margin:4px 16px 12px}
+.adm-card .adm-form{margin:0 0 6px}
+.adm-form label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--tx)}
+.adm-form label .mu{font-weight:400}
+.adm-form input[type=text],.adm-form input[type=password],.adm-form select{height:34px;font-size:14px;padding:0 8px;
+  border:1px solid var(--bd);border-radius:6px;font-weight:400}
+.adm-form-act{display:flex;align-items:flex-end;gap:16px;margin-top:6px}
+.adm-card{padding:16px 18px}
+h2.adm-h{font-size:15px;margin:14px 0 6px}
+.adm-radio{display:flex;flex-wrap:wrap;gap:4px 20px;margin-bottom:4px}
+.adm-mods-pick .xc{font-size:11px;padding:0 6px;border-radius:10px}
+.pw-once{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding:10px 16px;margin:0 0 12px;border-radius:10px;
+  border:1px solid var(--dt);background:var(--db);color:var(--dt)}
+.pw-once .sm{opacity:.85}
+select.adm-sel{height:36px;border:1px solid var(--bd);border-radius:8px;padding:0 8px;font-size:14px;background:var(--bg);color:var(--tx)}
+form.adm-add-top{margin:0 0 12px;max-width:720px}
+table.adm-mail input[type=text]{width:100%;min-width:220px;height:30px;font-size:13px;padding:0 8px;border:1px solid var(--bd);border-radius:6px}
+#pr-t form.adm-add input[type=text]{flex:0 0 190px;min-width:0}
+/* ===== «Права доступа» по отделу: отделы слева, модули карточками, предпросмотр меню ===== */
+.rg{display:grid;grid-template-columns:250px minmax(0,1fr);gap:16px;align-items:start}
+.rg-depts{position:sticky;top:12px;display:flex;flex-direction:column;gap:4px;max-height:calc(100vh - 140px);overflow:auto;padding-right:2px}
+.rg-depts .ofind{margin:0 0 6px;width:100%;box-sizing:border-box}
+.rg-d{display:flex;flex-direction:column;gap:1px;padding:8px 12px;border:1px solid transparent;border-radius:8px;
+  color:var(--tx);text-decoration:none;line-height:1.25}
+.rg-d b{font-weight:600;font-size:14px}
+.rg-d:hover{background:var(--bg2)}
+.rg-d.on{background:var(--bg);border-color:var(--pr);box-shadow:inset 3px 0 0 var(--pr)}
+.rg-main{min-width:0}
+.rg-head{background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:14px 16px;margin-bottom:12px}
+.rg-head h2{margin:0 0 8px;font-size:19px}
+.rg-people{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.rg-people .person{display:inline-flex;align-items:center;padding:3px 10px;border:1px solid var(--bd);border-radius:14px;
+  background:var(--bg2);color:var(--tx);text-decoration:none;font-size:13px}
+.rg-people .person:hover{border-color:var(--pr)}
+.rg-people .person.own{border-color:var(--pt);color:var(--pt)}
+.rg-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.rg-tools label{display:inline-flex;align-items:center;gap:8px}
+.rg-body{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:16px;align-items:start}
+.rg-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;align-items:start}
+.rg-card{background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:4px 0 6px;border-top:3px solid var(--bd)}
+.rg-card.rg-on{border-top-color:var(--pr)}
+.rg-card header{display:flex;align-items:center;justify-content:space-between;padding:8px 14px 6px;font-size:14px}
+.rg-all{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.rg-m{display:flex;align-items:center;gap:10px;padding:7px 14px;font-size:14px;cursor:pointer;line-height:1.25}
+.rg-m:hover{background:var(--bg2)}
+.rg-m.adm-ch{background:var(--pb)}
+.rg-m input{position:absolute;opacity:0;width:1px;height:1px}
+.rg-sw{flex:0 0 34px;height:20px;border-radius:10px;background:var(--wb);position:relative;transition:background .15s}
+.rg-sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--bg);
+  box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}
+.rg-m input:checked+.rg-sw{background:var(--pr)}
+.rg-m input:checked+.rg-sw::after{left:16px}
+.rg-m input:focus-visible+.rg-sw{outline:2px solid var(--pr);outline-offset:2px}
+.rg-prev{position:sticky;top:12px;background:var(--bg2);border:1px solid var(--bd);border-radius:10px;padding:12px 14px}
+.rg-prev .rg-ms{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.03em;color:var(--mu);margin:10px 0 2px}
+.rg-prev .rg-mi{font-size:14px;padding:3px 0 3px 8px;border-left:2px solid var(--bd)}
+table.adm-m thead th a{color:inherit;text-decoration:none}
+table.adm-m thead th a:hover{color:var(--pr)}
+@media (max-width:1100px){.rg-body{grid-template-columns:1fr}.rg-prev{position:static}}
+@media (max-width:760px){.rg{grid-template-columns:1fr}.rg-depts{position:static;max-height:none;flex-direction:row;flex-wrap:wrap}}
+/* ===== «Шаблоны модулей» в стиле «Прав доступа»: карточки отделов, переключатель «— / Видит / Изменяет» ===== */
+.tp-cards{grid-template-columns:repeat(auto-fill,minmax(330px,1fr))}
+.tp-card header{flex-wrap:wrap;gap:4px 10px}
+.tp-all{display:inline-flex;align-items:center;gap:6px}
+.tp-all .lc-undo{font-size:12px}
+.tp-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 14px;font-size:13px;line-height:1.25}
+.tp-row:hover{background:var(--bg2)}
+.tp-row.adm-ch{background:var(--pb)}
+.tp-l{flex:1 1 auto;min-width:0}
+.tp-l .xc{font-size:11px;padding:0 6px;border-radius:10px}
+.tp-seg{flex:0 0 auto;display:inline-flex;border:1px solid var(--bd);border-radius:8px;overflow:hidden;background:var(--bg)}
+.tp-o{position:relative;cursor:pointer}
+.tp-o input{position:absolute;opacity:0;width:1px;height:1px}
+.tp-o span{display:inline-block;padding:3px 9px;font-size:12px;color:var(--mu);border-left:1px solid var(--bd);min-width:14px;text-align:center}
+.tp-o:first-child span{border-left:0}
+.tp-o:hover span{background:var(--bg2)}
+.tp-o input:focus-visible+span{outline:2px solid var(--pr);outline-offset:-2px}
+.tp-none input:checked+span{background:var(--wb);color:var(--wt);font-weight:600}
+.tp-view input:checked+span{background:var(--pr);color:var(--prt);font-weight:600}
+.tp-edit input:checked+span{background:var(--dt);color:var(--bg);font-weight:600}
+
+/* ---- структура отделов (22.11.2026): подпункты в «Правах доступа», карточки отделов ---- */
+.rg-d.rg-sub{margin-left:16px;padding-top:5px;padding-bottom:5px}
+.rg-d.rg-sub b{font-size:13px;font-weight:500}
+.org-list{display:flex;flex-direction:column;gap:12px}
+.org-card{padding:12px 14px}
+.org-top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-bottom:10px}
+.org-top .org-del{margin-left:auto}
+.org-grid{display:grid;grid-template-columns:minmax(320px,1.4fr) minmax(260px,1fr);gap:18px}
+.org-roles .org-sg{flex-direction:row}
+.org-roles .rg-people{flex-basis:100%;margin:2px 0 4px}
+.org-col{min-width:0}
+.org-h{font-size:12px;font-weight:600;color:var(--mu);text-transform:uppercase;letter-spacing:.03em;margin-bottom:6px}
+.org-sg{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:4px 0;border-bottom:1px dashed var(--bd)}
+.org-sg .adm-add input[type=text]{max-width:180px}
+@media (max-width:900px){.org-grid{grid-template-columns:1fr}}
+
+/* ---- «Операции и отделы» (22.11.2026): таблица во всю ширину, всплывающий выбор отделов ---- */
+table.adm-ops{table-layout:fixed;width:100%}
+table.adm-ops col.c-code{width:92px}
+table.adm-ops col.c-en{width:22%}
+table.adm-ops col.c-dept{width:34%}
+table.adm-ops col.c-st{width:190px}
+table.adm-ops td{overflow-wrap:anywhere}
+.ops-d{display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px 8px}
+.ops-d .dchips{margin:0}
+details.ops-pick{position:relative}
+details.ops-pick>summary{list-style:none;font-size:12px;color:var(--pr);cursor:pointer;padding:2px 4px;border-radius:4px}
+details.ops-pick>summary::-webkit-details-marker{display:none}
+details.ops-pick>summary:hover{background:var(--bg2)}
+details.ops-pick[open]>summary{background:var(--pb);color:var(--pt)}
+.ops-pop{position:absolute;z-index:20;top:calc(100% + 4px);left:0;width:300px;max-height:340px;overflow:auto;
+  background:var(--bg);border:1px solid var(--bd);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:6px 10px}
+.ops-pop .chk{display:flex;align-items:center;gap:6px;font-size:14px;min-height:30px}
+.ops-pop .chk.ops-sub{padding-left:20px;font-size:13px;color:var(--mu)}
+.ops-st,.ops-ch{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+@media (max-width:760px){table.adm-ops col.c-dept{width:auto}table.adm-ops col.c-st{width:120px}.ops-pop{width:260px}}
+.tw.tw-pop{overflow:visible}  /* таблица по ширине экрана — всплывающие списки не обрезаются */
+
+/* ---- «Отделы» (22.11.2026): как «Права доступа» — слева список, справа отдел для чтения, правка по кнопкам ---- */
+.ord-head .dp-new{margin-left:auto}
+details.dp-new{position:relative;display:inline-block}
+details.dp-new>summary{list-style:none;cursor:pointer}
+details.dp-new>summary::-webkit-details-marker{display:none}
+.dp-pop{position:absolute;z-index:30;top:calc(100% + 6px);right:0;min-width:320px;background:var(--bg);border:1px solid var(--bd);
+  border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:10px;flex-wrap:nowrap}
+.dp-pop input[type=text]{flex:1 1 auto;min-width:180px}
+.dp-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+.dp-title h2{margin:0}
+.dp-tools{display:inline-flex;align-items:center;gap:4px 10px;margin-left:auto;flex-wrap:wrap}
+.dp-mv{font-size:16px;padding:0 6px}
+.dp-head .stat-pills{margin:10px 0 6px}
+.dp-w{margin:6px 0}
+.dp-n{margin:2px 0}
+.dp-warn{color:var(--pt);font-weight:400}
+.dp-sec{margin-top:18px}
+.dp-sh{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:8px}
+.dp-sh h3{margin:0;font-size:16px}
+.dp-sh .dp-new{margin-left:auto}
+.dp-roles{display:flex;flex-direction:column;border:1px solid var(--bd);border-radius:8px;overflow:visible}
+.dp-role{padding:10px 12px;border-top:1px solid var(--bd)}
+.dp-role:first-child{border-top:0}
+.dp-head-role{background:var(--bg2)}
+.dp-rn{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-bottom:6px}
+.dp-ra{margin-left:auto;display:inline-flex;align-items:center;gap:4px 10px}
+.dp-sgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.dp-sg header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}
+.dp-mods{margin:6px 0 8px;display:flex;flex-wrap:wrap;gap:4px}
+.dp-mods a{text-decoration:none}
+.dp-p{display:inline-flex;align-items:center;gap:6px}
+.dp-av{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--wb);color:var(--wt);
+  font-style:normal;font-size:10px;font-weight:600}
+@media (max-width:760px){.dp-pop{left:0;right:auto;min-width:0;width:calc(100vw - 48px)}.dp-tools{margin-left:0}}
+
+/* ---- «Плановые даты» (22.11.2026) ---- */
+table.pl-t th.pl-c,table.pl-t td.pl-c{min-width:128px}
+table.pl-t td{vertical-align:top}
+.pl-in{width:100%;max-width:150px;padding:2px 4px;font-size:13px}
+.pl-in.pl-empty{border-color:var(--pt);background:var(--pb)}
+.pl-f{margin-top:3px}
+.pl-ok{color:var(--dt)}
+.pl-lt,.pl-slip{color:var(--rt);font-weight:600}
+td.pl-bad{background:var(--rb)}
+td.pl-na{background:var(--bg2)}
+
+/* ---- «Нормы и загрузка» (22.11.2026) ---- */
+.ld-h{font-size:16px;margin:14px 0 8px}
+.ld-bar{display:inline-block;width:120px;height:8px;background:var(--bg2);border-radius:4px;margin-right:8px;vertical-align:middle;overflow:hidden}
+.ld-bar i{display:block;height:100%;background:var(--pr)}
+td.ld-low{color:var(--pt);font-weight:600}
+.ld-today{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px 14px;padding:4px 12px 12px}
+.ld-n{display:flex;flex-direction:column;gap:3px}
+.ld-n input{max-width:140px}
+.ld-today .adm-form-act{grid-column:1/-1}
+.ld-cap input,table.sheet td.c input[type=number]{width:90px}
+
+/* ---- «Резервные копии» (IT, 22.11.2026) ---- */
+.bk-run{padding:12px 14px;margin:8px 0}
+.bk-run p{margin:8px 0 0}
+table.bk-st td:first-child{width:260px;font-weight:600}
+.bk-todo{margin:6px 0 12px;padding-left:34px}
+.bk-todo li{margin:4px 0}
+table.pl-t th.pl-lead,table.pl-t td.pl-lead{min-width:200px;background:var(--bg2)}
+.pl-lf{display:flex;flex-direction:column;gap:4px}
+.pl-lf textarea{font:inherit;font-size:13px;resize:vertical;min-height:40px}
+.sh-f input[type=text]{max-width:170px}
+.ld-bar.ld-f i{background:var(--dt)}
+.ld-pg{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;padding:4px 12px 8px}
+.ld-p{display:grid;grid-template-columns:1fr 90px auto;align-items:center;gap:6px;font-size:13px;margin:2px 0}
+.ld-p input{width:90px}
+
+/* ---- «Рассылка» (IT, 22.11.2026) ---- */
+.ml-f{padding:12px 14px;margin:10px 0;display:flex;flex-direction:column;gap:8px}
+.ml-l{display:flex;flex-direction:column;gap:4px;font-weight:600;font-size:13px}
+.ml-l input,.ml-l textarea{font:inherit;font-weight:400;font-size:14px;width:100%}
+.ml-l textarea{font-family:ui-monospace,Consolas,monospace;font-size:13px;resize:vertical}
+.ml-vars{line-height:1.9}
+.ml-v{cursor:pointer;background:var(--bg2);border:1px solid var(--bd);border-radius:4px;padding:0 4px}
+.ml-v:hover{border-color:var(--pr)}
+.ml-prev{padding:4px 14px 12px}
+.ml-prev pre{white-space:pre-wrap;font:inherit;font-size:13px;background:var(--bg2);border-radius:6px;padding:10px;margin:6px 0 0}
+
+/* ---- изменения при повторной загрузке файла изделия (22.11.2026): светло-розовые ячейки, «изменено ДД.ММ» ---- */
+:root{--chg:#fde2ea;--chgt:#8a1f45}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--chg:#4a2231;--chgt:#f6b8cc}}
+:root[data-theme="dark"]{--chg:#4a2231;--chgt:#f6b8cc}
+table.mk td.chg{background:var(--chg)!important}
+table.mk tr.chg-new td{background:var(--chg)}
+.chip.chg-chip{background:var(--chg);color:var(--chgt);font-size:11px;padding:0 6px;cursor:help}
+table.mk[data-f=chg] tbody tr:not(.k-chg){display:none}
+
+/* ---- «Снабжение»: ожидаемая дата прихода (22.11.2026) ---- */
+.exp-f{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:4px}
+.exp-f input[type=date],.exp-in{font-size:13px;padding:2px 4px;max-width:150px}
+.hint.late{color:var(--rt);font-weight:600}
+.seg .fl.hot{color:var(--pt);font-weight:600}
+
+/* ---- «Аналитика» (22.11.2026) ---- */
+.an-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(460px,1fr));gap:12px;margin-top:12px}
+.an-grid .rg-card{padding:10px 12px}
+.an-t{width:100%;margin-top:6px}
+.an-weeks{display:flex;align-items:flex-end;gap:4px;height:90px;margin:6px 0;padding:4px 0;border-bottom:1px solid var(--bd);overflow-x:auto}
+.an-w{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:30px}
+.an-w i{display:block;width:18px;background:var(--pr);border-radius:3px 3px 0 0}
+.an-w span{font-size:10px;color:var(--mu)}
+.an-spark{display:inline-flex;align-items:flex-end;gap:2px;height:22px}
+.an-spark i{display:block;width:6px;background:var(--dt);border-radius:2px 2px 0 0;min-height:2px}
+@media (max-width:760px){.an-grid{grid-template-columns:1fr}}
+
+/* ---- «Нормы и загрузка» v3: вкладки, компактные параметры (22.11.2026, дизайн 18) ---- */
+.ld-tabs{margin:14px 0 0;display:flex;flex-wrap:wrap}
+.ld-tabs .fl{padding:6px 14px}
+.ld-tn{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--bg2);font-size:11px;text-align:center}
+.ld-tabs .fl.on .ld-tn{background:var(--pb);color:var(--pt)}
+.ld-pane{padding:12px 14px;margin-top:-1px}
+.ld-pane input[type=number]{height:30px;padding:2px 6px;font-size:14px;width:90px}
+.ld-pane select{height:30px;font-size:13px}
+.ld-today{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px 18px;padding:0}
+.ld-n{display:flex;flex-direction:column;gap:3px;padding:8px 10px;border:1px solid var(--bd);border-radius:8px}
+.ld-iu{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+tr.ld-ro td{color:var(--mu)}
+.ld-ph{font-size:14px;margin:12px 0 6px}
+.ld-speed{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:6px;max-width:1100px}
+.ld-sp{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:12px;color:var(--mu)}
+.ld-sp input{width:72px!important;text-align:center}
+.ld-pg{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px 24px;align-items:start;padding:0}
+.ld-pc{border-top:1px solid var(--bd)}
+.ld-p{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 0;border-bottom:1px dashed var(--bd)}
+.ld-p label{display:flex;flex-direction:column;font-size:13px;min-width:0}
+input.ld-chg{background:var(--pb);border-color:var(--pt)}
+.ld-cap input{width:90px}
+
+/* ---- «Резервные копии» v2 (22.11.2026) ---- */
+.bk-banner{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;padding:14px 16px;border-radius:10px;margin:8px 0;border:1px solid var(--bd)}
+.bk-banner.ok{background:var(--db);border-color:transparent}
+.bk-banner.bad{background:var(--pb);border-color:transparent}
+.bk-bi{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-size:20px;font-weight:700;background:var(--bg)}
+.bk-banner.ok .bk-bi{color:var(--dt)}
+.bk-banner.bad .bk-bi{color:var(--pt)}
+.bk-bt{display:flex;flex-direction:column;gap:2px;flex:1 1 280px}
+.bk-bt b{font-size:16px}
+.bk-bf{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bk-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px;align-items:start}
+.bk-col{padding:10px 12px}
+.bk-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--bd)}
+.bk-ra{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.bk-checks{list-style:none;margin:6px 0;padding:0}
+.bk-checks li{display:grid;grid-template-columns:22px 1fr auto;align-items:center;column-gap:8px;padding:8px 0;border-top:1px solid var(--bd)}
+.bk-checks li::before{content:"✓";grid-row:1 / span 2;font-weight:700;color:var(--dt)}
+.bk-checks li.warn::before{content:"!";color:var(--pt)}
+.bk-checks li.bad::before{content:"✕";color:var(--rt)}
+.bk-checks li .mu{grid-column:2}
+.bk-checks li form{grid-column:3;grid-row:1 / span 2}
+.bk-path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:6px}
+@media (max-width:900px){.bk-grid{grid-template-columns:1fr}}
+
+/* ---- «Сроки производства» — вид руководителя производства (22.11.2026) ---- */
+.pll-card{border:1px solid var(--bd);border-radius:10px;padding:14px 16px;margin:0 0 12px;background:var(--bg);max-width:980px}
+.pll-card.need{border-left:4px solid var(--pt)}
+.pll-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.pll-n{font-size:18px;font-weight:700;margin-right:8px}
+.pll-t{font-weight:600;margin-right:8px}
+.pll-facts{display:flex;flex-wrap:wrap;gap:8px 28px;margin:10px 0 12px}
+.pll-facts span{display:flex;flex-direction:column}
+.pll-facts i{font-style:normal;font-size:12px;color:var(--mu)}
+.pll-f{display:grid;grid-template-columns:minmax(220px,auto) 1fr auto;gap:10px 16px;align-items:end;
+  background:var(--bg2);border-radius:8px;padding:12px}
+.pll-q{display:flex;flex-direction:column;gap:6px;font-weight:600}
+.pll-q input{font-size:16px;padding:6px 8px;height:38px}
+.pll-c{display:flex;flex-direction:column;gap:4px;font-weight:600}
+.pll-c textarea{font:inherit;font-weight:400;font-size:14px;resize:vertical;min-height:38px}
+.pll-f .btn{height:38px}
+@media (max-width:760px){.pll-f{grid-template-columns:1fr}}
+
+/* ---- «Отгрузка» v2: карточки с тремя шагами (22.11.2026) ---- */
+.sh-card{border:1px solid var(--bd);border-radius:10px;padding:14px 16px;margin:0 0 12px;background:var(--bg);max-width:1100px}
+.sh-card.soon{border-left:4px solid var(--pt)}
+.sh-card.late{border-left:4px solid var(--rt)}
+.sh-h{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.sh-date{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;text-align:right}
+.sh-date b{font-size:16px}
+.sh-soon{color:var(--pt);font-weight:600}
+.sh-steps{list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0 0;padding:0;counter-reset:st}
+.sh-steps li{position:relative;display:flex;flex-direction:column;gap:6px;padding:10px 12px 10px 42px;border-radius:8px;background:var(--bg2);counter-increment:st}
+.sh-steps li::before{content:counter(st);position:absolute;left:10px;top:10px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;
+  font-size:12px;font-weight:700;background:var(--bg);color:var(--mu);border:1px solid var(--bd)}
+.sh-steps li.ok{background:var(--db)}
+.sh-steps li.ok::before{content:"✓";background:var(--dt);color:#fff;border-color:var(--dt)}
+.sh-steps li.cur{background:var(--bg);box-shadow:inset 0 0 0 2px var(--pr)}
+.sh-steps li.cur::before{border-color:var(--pr);color:var(--pr)}
+.sh-f{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sh-f input[type=date]{max-width:150px}
+.sh-f input[type=text]{max-width:170px}
+@media (max-width:900px){.sh-steps{grid-template-columns:1fr}}
+
+/* =====================================================================================================================
+   ДИЗАЙН-СИСТЕМА APL v1 (22.11.2026, решение владельца). Правила — docs/DESIGN.md и CLAUDE.md («Стиль интерфейса»).
+   Этот блок — последний в файле и перекрывает прежние частные правила. Новые страницы используют ТОЛЬКО эти токены и
+   компоненты: карточка .ocard (полоса слева — статус), плашки .chip, фильтры .stat-pills, рамки-шаги .sh-steps / .mini.
+   ===================================================================================================================== */
+:root{
+  /* синий — цвет компании; серебристо-серый — фон, рамки, нейтральное; зелёный приглушён, ближе к синему */
+  --pr:#1f5fa8;--prt:#fff;--pr-soft:#e7eef8;
+  --bg:#fff;--bg2:#f1f3f6;--bd:#d3d9e1;--tx:#1b2633;--mu:#5b6876;
+  --wb:#e6eaef;--wt:#44505d;                 /* нейтральная плашка (серебристая) */
+  --db:#d9ece8;--dt:#1d6658;                 /* в порядке / сделано (сине-зелёный) */
+  --pb:#fdefc8;--pt:#7a5400;                 /* нужно действие (янтарный) */
+  --rb:#f9dddd;--rt:#a12222;                 /* просрочено / брак (красный) */
+  /* полоса статуса слева у карточки */
+  --st-ok:#3c8f80;--st-act:#d39b1e;--st-late:#c23b3b;--st-idle:#b4bdc8;
+  --radius:8px}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --pr:#6aa9ef;--prt:#08203d;--pr-soft:#1b2c42;--bg:#181d22;--bg2:#222930;--bd:#36414b;--tx:#e6ebef;--mu:#9aa7b1;
+  --wb:#2b333b;--wt:#c3ccd3;--db:#17393a;--dt:#8fd3c4;--pb:#4a3a0c;--pt:#f5d77c;--rb:#4d1d1d;--rt:#f4a3a3;
+  --st-ok:#4fa596;--st-act:#d9a531;--st-late:#d65a5a;--st-idle:#5b6672}}
+:root[data-theme="dark"]{
+  --pr:#6aa9ef;--prt:#08203d;--pr-soft:#1b2c42;--bg:#181d22;--bg2:#222930;--bd:#36414b;--tx:#e6ebef;--mu:#9aa7b1;
+  --wb:#2b333b;--wt:#c3ccd3;--db:#17393a;--dt:#8fd3c4;--pb:#4a3a0c;--pt:#f5d77c;--rb:#4d1d1d;--rt:#f4a3a3;
+  --st-ok:#4fa596;--st-act:#d9a531;--st-late:#d65a5a;--st-idle:#5b6672}
+
+/* ---- карточка: одна ширина (во всю колонку), одно скругление, одна плотность, полоса слева — всегда ---- */
+.ocard,.pll-card,.sh-card{border:1px solid var(--bd);border-left:5px solid var(--st-ok);border-radius:var(--radius);
+  padding:10px 14px;margin:0 0 10px;background:var(--bg);max-width:none}
+/* классы статуса — с приставкой st- (не путать со старым общим .act — строка кнопок) */
+.ocard.st-act,.ocard.warn,.pll-card.st-act,.sh-card.st-act{border-left-color:var(--st-act)}
+.ocard.st-late,.pll-card.st-late,.sh-card.st-late{border-left-color:var(--st-late)}
+.ocard.st-idle,.ocard.done-card,.pll-card.st-idle,.sh-card.st-idle{border-left-color:var(--st-idle)}
+.ocard.lc.todo.st-act{border-left-color:var(--st-act)}
+.ocard.hl{box-shadow:0 0 0 2px var(--pr)}
+details.jr,.pcard{border-radius:var(--radius);border-color:var(--bd)}
+details.jr{border-left:5px solid var(--st-idle)}
+.box{border-radius:var(--radius);max-width:none}
+
+/* ---- номер проекта и название — одинаково на всех карточках ---- */
+.ocard-name a,.pll-n{color:var(--tx);text-decoration:none}
+.ocard-name a b,.pll-n{font-size:17px;font-weight:700}
+.ocard-name a:hover,.pll-n:hover{color:var(--pr);text-decoration:underline}
+.ocard-name .oname,.pll-t{font-weight:600}
+
+/* ---- рамки «как в Отгрузке»: блоки хода работ и фактов ---- */
+.ocard-prog{gap:6px 8px}
+.mini{background:var(--bg2);border-radius:6px;padding:6px 10px;min-width:130px}
+.mini.ok{background:var(--db)}
+.mini.ok em{color:var(--dt)}
+.mini i{background:var(--bg)}
+.mini i b{background:var(--st-ok)}
+.pll-facts{gap:6px 8px}
+.pll-facts span{background:var(--bg2);border-radius:6px;padding:6px 10px;min-width:150px}
+.sh-steps li{border-radius:6px}
+.sh-steps li.ok{background:var(--db)}
+.sh-steps li.ok::before{background:var(--st-ok);border-color:var(--st-ok)}
+.sh-steps li.cur{box-shadow:inset 0 0 0 2px var(--pr)}
+
+/* ---- кнопки и плашки — единые ---- */
+.btn{border-radius:6px}
+.chip{border-radius:5px}
+.stat-pills .sp-i.on{border-color:var(--pr);box-shadow:inset 0 0 0 1px var(--pr)}
+.stat-pills .sp-i.hot{border-color:var(--st-act);background:var(--pb);color:var(--pt)}
+.pll-card.need,.sh-card.soon,.sh-card.st-late{border-left-width:5px}
+
+/* ---- ДИЗАЙН-СИСТЕМА APL v1.1 (22.11.2026, дизайн 19–21): одна типографика, одни фильтры, одна «рамка», одни поля ----
+   Шкала шрифта: заголовок страницы 22/600 · номер проекта 17/700 · название в карточке 15/600 · текст 15 ·
+   подпись поля / рамки 12 (серый) · значение в рамке 15/600 · примечание 13 (серый). */
+body{font-size:15px}
+h1,.ord-head h1{font-size:22px;font-weight:600;line-height:1.3;margin:0}
+/* заголовок страницы: подпись — всегда слева, сразу после заголовка; кнопки страницы — справа */
+.ord-head{justify-content:flex-start;align-items:baseline;gap:4px 14px;margin:0 0 10px}
+.ord-head>.mu{font-size:14px;color:var(--mu)}
+.ord-head>.lc-act,.ord-head>.btn,.ord-head>a.btn,.ord-head>.seg,.ord-head>form,.ord-head>details{margin-left:auto}
+/* фильтры: и плашки .stat-pills, и кнопки-фильтры .seg — одной формы (овал, число + подпись) */
+.stat-pills{gap:8px;margin:0 0 12px}
+.stat-pills .sp-i,.ord-bar .seg .fl,.seg .fl{min-height:36px;display:inline-flex;align-items:center;gap:6px;padding:0 14px;
+  border:1px solid var(--bd);border-radius:18px;background:var(--bg);color:var(--tx);font-size:14px;text-decoration:none;cursor:pointer}
+.stat-pills .sp-i b{font-size:16px}
+.seg .fl.on,.ord-bar .seg .fl.on,.stat-pills .sp-i.on{background:var(--pr-soft);border-color:var(--pr);color:var(--pr);box-shadow:inset 0 0 0 1px var(--pr)}
+.seg .fl:hover,.stat-pills a.sp-i:hover{border-color:var(--pr)}
+.seg{gap:6px}
+.ord-bar{margin:0 0 12px}
+.ord-bar .ofind{min-height:36px;border-radius:6px}
+/* карточка: номер проекта, название, заказчик */
+.ocard-name .oname,.pll-t{font-size:15px;font-weight:600}
+.ocard-name .mu,.pll-card .pll-h .mu,.sh-h .mu{font-size:14px}
+/* «рамка» внутри карточки — один вид для хода работ (.mini), фактов (.pll-facts span), шагов (.sh-steps li):
+   подпись 12 серая, значение 15/600 */
+.mini,.pll-facts span,.sh-steps li{background:var(--bg2);border-radius:6px;padding:8px 12px;min-height:58px}
+.mini>span,.pll-facts i,.sh-steps li>.mu{font-size:12px;color:var(--mu);font-style:normal;font-weight:400}
+.mini em,.pll-facts b,.sh-steps li>b{font-size:15px;font-weight:600;color:var(--tx);font-style:normal}
+.mini{min-width:140px}
+.sh-steps li{padding-left:42px}
+.sh-steps li::before{top:9px}
+.sh-steps li.cur{background:var(--bg);box-shadow:inset 0 0 0 2px var(--pr)}
+/* поля ввода и кнопки в карточках и формах — одной высоты */
+.ocard input[type=text],.ocard input[type=date],.ocard input[type=number],.ocard select,
+.pll-card input,.pll-card textarea,.sh-card input,.ocard textarea{min-height:36px;height:36px;font-size:14px;padding:4px 8px;border:1px solid var(--bd);border-radius:6px}
+.pll-card textarea,.ocard textarea{height:auto}
+.ocard .btn,.pll-card .btn,.sh-card .btn{min-height:36px;height:36px;font-size:14px;padding:0 16px}
+/* подпись поля формы — 13/600, пояснение — 12 серое обычное */
+.pll-q,.pll-c{font-size:13px;font-weight:600}
+.pll-c .mu{font-size:12px;font-weight:400}
+.pll-q input{height:36px;font-size:14px}
+.pll-f{padding:10px 12px;gap:8px 14px}
+/* примечание под списком */
+.tw+p.mu,p.mu.sm{font-size:13px}
+/* единые подзаголовки и скругления у остальных блоков (админ-страницы, баннеры) */
+h2,h2.ov-h,h2.adm-h{font-size:17px;font-weight:600;margin:18px 0 8px}
+.rg-card,.bk-banner,.pcard{border-radius:var(--radius)}
+.rg-card header{font-size:14px}
+.empty{font-size:14px;color:var(--mu)}
+/* v1.2 (дизайн 22): рамки хода работ одной высоты в ряду; кнопка Excel — справа у заголовка */
+.ocard-prog{align-items:stretch}
+.ocard-prog>details.stn-d{display:flex}
+.ocard-prog>details.stn-d>summary{display:flex;height:100%}
+.ocard-prog>details.stn-d>summary>.mini{flex:1}
+.ord-head>a.fl{margin-left:auto}
+/* v1.3 (дизайн 23): поля в одном ряду — одной высоты (40), подписи над ними — одной строкой на одной линии;
+   рамки в одном ряду — одной ширины */
+.pll-f{grid-template-columns:minmax(260px,340px) 1fr auto;align-items:end}
+.pll-q,.pll-c{display:flex;flex-direction:column;gap:6px;margin:0}
+.pll-lb{display:block;height:20px;line-height:20px;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pll-lb .mu{font-weight:400;font-size:12px}
+.pll-card .pll-f input,.pll-card .pll-f textarea,.pll-card .pll-f .btn{height:40px;min-height:40px;box-sizing:border-box;font-size:14px;margin:0}
+.pll-card .pll-f textarea{padding:9px 10px;resize:vertical;line-height:20px}
+.pll-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.pll-facts span{min-width:0}
+/* общее правило: поля и кнопки, стоящие в ряд в карточке, — высота 40 */
+.ocard .ocard-body input,.ocard .ocard-body select,.ocard .ocard-body .btn,.sh-f input,.sh-f .btn{height:40px;min-height:40px;box-sizing:border-box}
+@media (max-width:760px){.pll-f{grid-template-columns:1fr}.pll-lb{white-space:normal;height:auto}}
+
+/* ---- v1.4 (22.11.2026, сверка всех страниц): единые скругления, размеры и цвета у остальных элементов ----
+   Скругление: контейнеры (карточки, таблицы, панели) — 8; элементы управления (поля, кнопки, плашки, рамки) — 6;
+   фильтры-овалы — 18. Шрифт: заголовок раздела на странице 17/600; большое число на плитке 22/700. */
+:focus-visible{outline:3px solid var(--pr);outline-offset:2px}
+select,input[type=number],input[type=text],input[type=password],input[type=file],input[type=datetime-local],input[type=date],
+textarea,td.cmt textarea,.fl,.btn,.note,.flash,.hdr,.sumry div,.ht,.ld-bar,.ml-v,details.ops-pick>summary,.doc pre{border-radius:6px}
+.tw,.adm-wrap,.rg-head,.rg-card,.rg-sw,.rg-prev,.dropzone,.adm-save,.pstep,.hr-tiles>div,.pw-once{border-radius:var(--radius)}
+.xchips .xc,table.rc .xc,.adm-mods-pick .xc,.tp-l .xc,.ptab .n{border-radius:6px}
+/* заголовки разделов внутри страниц */
+.brief-h,.hr-panel h2,.rg-head h2,.dp-sh h3,.ld-h{font-size:17px;font-weight:600}
+/* большие числа на плитках */
+.sumry b,.hr-tiles b,.mat-tiles .lvt b,.bk-bi{font-size:22px;font-weight:700;line-height:1.15}
+.sh-date b{font-size:15px;font-weight:600}
+details.more>summary,.pcard-act details.more>summary{font-size:15px}
+/* подсветка строки в маршрутной карте и «переделка» — янтарь из палитры вместо ярко-жёлтого */
+table.rc tr.hl td{background:var(--pb) !important}
+table.rc tr.hl-cur td{background:var(--pb) !important;box-shadow:inset 0 2px 0 var(--st-act),inset 0 -2px 0 var(--st-act)}
+table.rc tr.hl-cur td.lvc{box-shadow:inset 4px 0 0 var(--lc),inset 0 2px 0 var(--st-act),inset 0 -2px 0 var(--st-act)}
+.track i.v-rework{background:var(--st-act);border-color:var(--st-act)}
+.vb.rw{color:var(--pt);border-color:var(--st-act)}.vb.rw:hover{background:var(--pb)}
+.xchips .xc{background:var(--wb);color:var(--wt)}
+/* полоса слева — и у остальных карточек: шапка проекта, карточки IT (роли, права), баннер резервных копий */
+.pcard{border-left:5px solid var(--st-ok)}
+.rg-card{border-top:1px solid var(--bd);border-left:5px solid var(--st-idle)}
+.rg-card.rg-on{border-top-color:var(--bd);border-left-color:var(--st-ok)}
+.bk-banner{border:1px solid var(--bd);border-left:5px solid var(--st-ok);background:var(--bg)}
+.bk-banner.ok{background:var(--bg);border-color:var(--bd);border-left-color:var(--st-ok)}
+.bk-banner.bad{background:var(--bg);border-color:var(--bd);border-left-color:var(--st-act)}
+/* дизайн 24: кнопка «Сохранить» прав и шаблонов — в правой колонке под панелью меню, по её ширине; колонка «липкая» */
+.rg-side{position:sticky;top:12px;display:flex;flex-direction:column;gap:10px}
+.rg-side .rg-prev{position:static}
+.rg-save{position:static;margin:0;flex-direction:column;align-items:stretch;gap:6px;padding:10px 12px;box-shadow:none;text-align:center}
+.rg-save .btn{width:100%}
+.rg-save #rg-n,.rg-save #tp-n{font-size:13px}
+@media (max-width:1100px){.rg-side{position:static}.rg-save{position:sticky;bottom:0;box-shadow:0 -4px 12px rgba(0,0,0,.06)}}
+/* дизайн 25: кнопка «Сохранить» страницы — компактная, справа в строке заголовка; строка заголовка остаётся вверху
+   экрана при прокрутке (кнопка всегда видна). Страницы с панелью справа («Права» по отделу, «Шаблоны») — под панелью. */
+.ord-head.hd-sticky{position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0;margin-top:-8px;border-bottom:1px solid transparent}
+.hd-save{margin-left:auto;display:flex;align-items:center;gap:10px}
+.ord-head .seg+.hd-save{margin-left:10px}
+.hd-save .mu{font-size:13px}
+.hd-save .mu.adm-n-on{color:var(--pr);font-weight:600}
+.hd-save .btn{min-height:36px;height:36px;padding:0 18px;font-size:14px}
+.hd-save .btn:disabled{opacity:.45;cursor:default}
+/* дизайн 25 (вариант 2): «Сохранить» — справа в строке фильтров-плашек, на одном уровне с ними; эта строка закреплена */
+.stat-pills.hd-sticky{position:sticky;top:0;z-index:5;background:var(--bg);padding:6px 0;margin-top:-6px;align-items:center}
+.stat-pills .hd-save{margin-left:auto}
+/* «Плановые даты» — карточки (дизайн 26): без прокрутки вбок; этапы — рамки в сетке, переносятся; одна высота полей */
+.pl-top-r{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-left:auto}
+.pl-top-r b{font-size:15px}
+.pl-lab{display:block;font-size:12px;color:var(--mu);line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl-lead-b{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:10px 0 0;padding:8px 12px;background:var(--bg2);border-radius:6px}
+.pl-lead-b .pl-lab{width:100%}
+.pl-lf{display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:1}
+.pl-lf input[type=date]{width:170px}
+.pl-lf input[type=text]{flex:1 1 240px}
+.pl-lf input,.pl-lf .btn{height:40px;min-height:40px;box-sizing:border-box}
+.pl-steps{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin:10px 0 0}
+.pl-st{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:6px;background:var(--bg2);min-width:0}
+.pl-st.ok{background:var(--db)}
+.pl-st.bad{background:var(--bg);box-shadow:inset 0 0 0 2px var(--st-late)}
+.pl-st.na{background:var(--bg);border:1px dashed var(--bd)}
+.pl-st input[type=date]{width:100%;height:40px;min-height:40px;box-sizing:border-box;background:var(--bg)}
+.pl-st .pl-f{min-height:20px}
+/* пустая дата — не заливка, а пунктирная рамка (цвет — только сигнал) */
+.pl-in.pl-empty{background:var(--bg) !important;border:1px dashed var(--st-idle) !important}
+.pl-save{display:flex;justify-content:flex-end;margin:10px 0 0}
+.pl-help{margin:10px 0 0}
+.pl-help>summary{cursor:pointer;color:var(--pr);font-size:14px}
+/* «Комментарии к заказу» в карточке проекта (дизайн 27): рамки в сетке с отступами, как остальные блоки */
+details.bfold>.bnotes{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px;margin:0 16px 14px}
+.bnotes .bnote{margin:0;padding:8px 12px;background:var(--bg2);border-radius:6px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.bnotes .bnote>div{font-size:15px;white-space:pre-line;overflow-wrap:anywhere}
+.bnotes .bnote.empty{background:var(--bg);border:1px dashed var(--bd)}
+/* дизайн 28: карточка проекта и общие мелочи */
+.pg{max-width:none}                                   /* контент — во всю ширину колонки на любом экране */
+.chip.s-i{background:var(--pr-soft);color:var(--pr)}  /* «В работе» — нормальный ход: синий, не янтарь */
+.crumb{margin:0 0 8px;font-size:14px}
+.crumb a{color:var(--mu);text-decoration:none}
+.crumb a:hover{color:var(--pr);text-decoration:underline}
+.pcard h1{font-size:22px}
+.pcard-sub{margin-top:2px}
+.pcard-info{gap:8px 32px}
+.pcard-info b{font-size:15px;font-weight:600}
+section.ndt-note{padding:10px 14px;border-left:5px solid var(--st-idle)}
+.ndt-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0 0 8px}
+.ndt-h b{font-size:15px;font-weight:600}
+.ndt-kv{display:flex;flex-wrap:wrap;gap:8px}
+.ndt-kv>div{display:flex;flex-direction:column;gap:2px;background:var(--bg2);border-radius:6px;padding:8px 12px;min-width:160px}
+.ndt-kv span{font-size:12px;color:var(--mu)}
+.ndt-kv b{font-size:15px;font-weight:600}
+.ndt-kv>div{align-items:flex-start}
+/* дизайн 29: «Состав изделия» спокойнее — меньше рамок и синего, одна иерархия:
+   строка изделия — тихий текст; фильтр позиций — как фильтры-плашки; действия вида — серые ссылки; обозначения — свёрнуты */
+.prod-head .hdr div{border:0;padding:0;border-radius:0}
+.prod-head .hdr b{font-weight:500}
+.prod-head .designer-pick select{min-height:36px;font-size:14px}
+.ptools .pill button.on{background:var(--pr-soft);color:var(--pr);box-shadow:inset 0 0 0 1px var(--pr)}
+.ptools .pill button{font-size:14px;color:var(--tx)}
+.ptools .lnk{color:var(--mu);text-decoration:none}
+.ptools .lnk:hover{color:var(--pr);text-decoration:underline}
+.ptools .lnk[data-edit]{color:var(--pr)}
+details.legend-d{margin:0 0 8px;font-size:13px}
+details.legend-d>summary{cursor:pointer;color:var(--mu);display:inline-block}
+details.legend-d>summary:hover{color:var(--pr)}
+details.legend-d p.legend{margin:6px 0 0}
+/* кнопки действий в шапке проекта — тихие: серая рамка, синий текст */
+.pcard-act .btn.sec{border-color:var(--bd)}
+.pcard-act .btn.sec:hover{border-color:var(--pr)}
+/* дизайн 30: рамки «подпись / значение» в карточке проекта — одной ширины и с одной линии слева
+   (ход работ .mini и «Требования NDT» .ndt-kv); один промежуток 8 */
+.pcard .ocard-prog{gap:8px}
+.pcard .ocard-prog .mini,.pcard .ocard-prog>details.stn-d,.ndt-kv>div{flex:0 0 200px;width:200px;min-width:0;box-sizing:border-box}
+.ndt-kv>div span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+section.ndt-note{padding:12px 16px}
+/* дизайн 31: «Команда проекта» — строки назначения ровной сеткой: подпись, список и кнопка одной ширины/высоты */
+form.tm-add{display:grid;grid-template-columns:180px minmax(0,300px) auto;gap:8px;align-items:center;justify-content:start;margin:8px 0 0}
+form.tm-add label{min-width:0;font-size:13px}
+form.tm-add select,form.tm-add .btn{height:40px;min-height:40px;box-sizing:border-box}
+form.tm-add select{width:100%;font-size:14px;padding:0 8px}
+form.tm-add .btn{padding:0 16px;font-size:14px}
+@media (max-width:760px){form.tm-add{grid-template-columns:1fr}}
+/* свёрнутые пояснения — один вид на всех страницах (.help-d): серая строка «▸ вопрос», по щелчку — текст */
+details.help-d{margin:12px 0 0;font-size:14px}
+details.help-d>summary{cursor:pointer;color:var(--mu);list-style:none;display:inline-flex;align-items:center;gap:6px}
+details.help-d>summary::-webkit-details-marker{display:none}
+details.help-d>summary::before{content:"▸";font-size:12px}
+details.help-d[open]>summary::before{content:"▾"}
+details.help-d>summary:hover{color:var(--pr)}
+details.help-d>p,details.help-d>ul{margin:6px 0 0;max-width:900px}
+details.help-d>ul{padding-left:20px}
+/* дизайн 33: данные шапки проекта (заказ, заказ партнёра, дата отгрузки, загружен) — такие же рамки «подпись /
+   значение», как ход работ и NDT: одна ширина 200, одна сетка; разделительные линии не нужны */
+.pcard-info{gap:8px;margin:12px 0 0;padding:0;border-top:0}
+.pcard-info>div{flex:0 0 200px;width:200px;min-width:0;box-sizing:border-box;background:var(--bg2);border-radius:6px;padding:8px 12px;gap:2px}
+.pcard-info>div>span{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pcard-info>div>b{font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pcard-info>div>i{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pcard .ocard-prog.pprog2{margin-top:8px;padding-top:0;border-top:0}
+/* дизайн 34: «Нормы и загрузка» — вкладки отдельно от панели, отступы между частями, поля одной колонкой */
+.ld-tabs{margin:14px 0 10px;gap:6px}
+.ld-pane{margin-top:0;padding:14px 16px}
+.ld-pane input[type=number],.ld-pane select{height:40px;min-height:40px;box-sizing:border-box;font-size:14px}
+.ld-speed{gap:8px;margin:0 0 18px}
+.ld-sp{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mu)}
+.ld-sp input{width:100%}
+.ld-pg{margin-top:4px;gap:16px 32px}
+.ld-pc{border-top:1px solid var(--bd);padding-top:10px}
+.ld-ph{font-size:15px;font-weight:600;margin:0 0 8px}
+.ld-p{display:grid;grid-template-columns:minmax(0,1fr) 150px;align-items:center;gap:12px;padding:8px 0}
+.ld-p .ld-iu{display:grid;grid-template-columns:100px 42px;align-items:center;gap:8px}
+.ld-p .ld-iu input{width:100px}
+.ld-pane .adm-form-act{margin-top:16px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.ld-pane details.help-d{margin-top:16px}
+.ld-n .ld-note{display:block;font-style:italic}
+
+/* =========================== «Диаграммы» (руководитель проекта), 22.11.2026 — в токенах дизайн-системы ===========
+   Цвет = статус (как полоса карточки): выполнено — --st-ok, идёт — --pr, впереди — серебристый, просрочено — --st-late.
+   Тонкие отметки, тихая сетка, подсказка при наведении ([data-tip]). */
+.ch-bar{align-items:center}
+.ch-who{margin-left:auto}
+.ch-panel{padding:14px 16px;overflow:hidden}
+.ch-legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mu);margin:0 0 12px}
+.ch-legend>span{display:inline-flex;align-items:center;gap:6px}
+.ch-sw{display:inline-block;width:18px;height:10px;border-radius:3px}
+.ch-sw.done{background:var(--st-ok)}.ch-sw.cur{background:var(--pr)}.ch-sw.next{background:var(--bd)}.ch-sw.late{background:var(--st-late)}
+.ch-sw.open{background:repeating-linear-gradient(135deg,var(--st-late) 0 3px,var(--rb) 3px 6px)}
+.ch-dm{width:9px;height:9px;transform:rotate(45deg);border:2px solid var(--tx);background:var(--bg);display:inline-block}
+.ch-fk{width:3px;height:14px;background:var(--tx);border-radius:1px;display:inline-block}
+.ch-tl{width:2px;height:14px;background:var(--pr);display:inline-block}
+.ch-sf{width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:9px solid var(--mu);display:inline-block}
+.ch-ld{width:10px;height:10px;border-radius:50%;border:2px solid var(--st-act);display:inline-block}
+/* подсказка при наведении */
+[data-tip]{position:relative}
+[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);
+  background:var(--tx);color:var(--bg);font-size:12px;font-weight:400;line-height:1.35;padding:5px 8px;border-radius:6px;
+  white-space:nowrap;z-index:20;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+/* Ганта */
+.gt{display:flex;flex-direction:column}
+.gt-row{display:grid;grid-template-columns:220px minmax(0,1fr);align-items:center;min-height:46px;border-top:1px solid var(--bg2);
+  border-left:4px solid var(--st-ok)}
+.gt-row.st-act{border-left-color:var(--st-act)}.gt-row.st-late{border-left-color:var(--st-late)}
+.gt-row.gt-scale{min-height:38px;border-top:0;border-left-color:transparent}
+.gt-lab{display:flex;flex-direction:column;padding:4px 12px;min-width:0}
+.gt-lab a{color:var(--tx);text-decoration:none}.gt-lab a:hover{color:var(--pr);text-decoration:underline}
+.gt-lab .mu{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gt-track{position:relative;height:46px}
+.gt-scale .gt-track{height:38px}
+.gt-mon{position:absolute;top:0;font-size:12px;font-weight:600;color:var(--tx);padding-left:4px}
+.gt-wk{position:absolute;bottom:2px;font-size:11px;color:var(--mu);transform:translateX(-50%)}
+.gt-grid{position:absolute;top:0;bottom:0;width:1px;background:var(--bg2)}
+.gt-bar{position:absolute;top:14px;height:18px;border-radius:4px;font-size:11px;line-height:18px;padding:0 6px;color:#fff;
+  overflow:visible;white-space:nowrap;box-shadow:0 0 0 1px var(--bg);box-sizing:border-box}
+.gt-bar.done{background:var(--st-ok)}
+.gt-bar.cur{background:var(--pr)}
+.gt-bar.next{background:var(--bd);color:var(--tx)}
+.gt-bar.late{background:var(--st-late)}
+.gt-dm{position:absolute;top:17px;width:11px;height:11px;margin-left:-6px;transform:rotate(45deg);border:2px solid var(--mu);background:var(--bg);z-index:2}
+.gt-dm.done{border-color:var(--st-ok);background:var(--st-ok)}
+.gt-dm.late{border-color:var(--st-late)}
+.gt-fk{position:absolute;top:10px;width:3px;height:26px;margin-left:-1px;background:var(--tx);border-radius:1px;z-index:3}
+.gt-sf{position:absolute;top:2px;margin-left:-6px;width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:9px solid var(--mu);z-index:3}
+.gt-ld{position:absolute;top:16px;margin-left:-7px;width:14px;height:14px;border-radius:50%;border:2px solid var(--st-act);background:var(--bg);box-sizing:border-box;z-index:2}
+.gt-today{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--pr);opacity:.85;z-index:1}
+.gt-empty{position:absolute;left:8px;top:13px;font-size:13px;color:var(--mu)}
+/* готовность по этапам */
+table.ch-mx{width:100%;border-collapse:separate;border-spacing:0 6px}
+table.ch-mx th{font-size:12px;font-weight:400;color:var(--mu);text-align:left;padding:0 8px}
+table.ch-mx td{padding:0 8px;vertical-align:middle}
+table.ch-mx tr>td:first-child{border-left:4px solid var(--st-ok);padding-left:10px}
+table.ch-mx tr.st-act>td:first-child{border-left-color:var(--st-act)}table.ch-mx tr.st-late>td:first-child{border-left-color:var(--st-late)}
+.ch-name{display:flex;flex-direction:column;min-width:180px}
+.ch-name a{color:var(--tx);text-decoration:none}
+.ch-cell{background:var(--bg2);border-radius:6px;padding:8px 10px;min-width:130px}
+.ch-cell i{display:block;height:6px;border-radius:3px;background:var(--bg);overflow:hidden;margin:0 0 6px}
+.ch-cell i b{display:block;height:100%;background:var(--pr)}
+.ch-cell.ok{background:var(--db)}.ch-cell.ok i b{background:var(--st-ok)}
+.ch-cell em{font-style:normal;font-weight:600;font-size:15px}
+/* отклонения */
+.sl-row{display:grid;grid-template-columns:240px minmax(0,1fr);align-items:center;min-height:34px;border-top:1px solid var(--bg2)}
+.sl-axis{border-top:0;min-height:22px}
+.sl-lab{padding:0 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sl-lab a{color:var(--tx);text-decoration:none}
+.sl-track{position:relative;height:34px}
+.sl-axis .sl-track{height:22px}
+.sl-axis .sl-track span{position:absolute;transform:translateX(-50%);font-size:11px;color:var(--mu)}
+.sl-axis .sl-track span:first-child{transform:none}.sl-axis .sl-track span:last-child{transform:translateX(-100%)}
+.sl-zero{position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--mu)}
+.sl-bar{position:absolute;top:9px;height:16px}
+.sl-bar.early{background:var(--st-ok);border-radius:4px 0 0 4px}
+.sl-bar.late{background:var(--st-late);border-radius:0 4px 4px 0}
+.sl-bar.open{background:repeating-linear-gradient(135deg,var(--st-late) 0 3px,var(--rb) 3px 6px);border-radius:0 4px 4px 0}
+.sl-v{position:absolute;top:8px;font-style:normal;font-size:13px;font-weight:600;color:var(--tx);white-space:nowrap}
+/* темп и прогноз */
+.ch-fc{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin-left:auto}
+.ch-fc b{font-size:15px}
+.ch-pace-b{display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px;align-items:center;margin-top:10px}
+.ch-kv{display:flex;flex-direction:column;gap:8px}
+.ch-kv>div{background:var(--bg2);border-radius:6px;padding:8px 12px;display:flex;flex-direction:column;gap:2px}
+.ch-kv span{font-size:12px;color:var(--mu)}.ch-kv b{font-size:15px;font-weight:600}
+.ch-svg{width:100%;height:auto;max-height:220px;overflow:visible}
+.ch-svg .ax{stroke:var(--bd);stroke-width:1}
+.ch-svg .tot{stroke:var(--mu);stroke-width:1.5;stroke-dasharray:4 4}
+.ch-svg .ar{fill:var(--pr-soft);stroke:none}
+.ch-svg .ln{fill:none;stroke:var(--pr);stroke-width:2;stroke-linejoin:round}
+.ch-svg .fc{fill:none;stroke:var(--pr);stroke-width:2;stroke-dasharray:6 5;opacity:.7}
+.ch-svg .td{stroke:var(--pr);stroke-width:1.5;opacity:.6}
+.ch-svg .sp{stroke:var(--st-act);stroke-width:1.5;stroke-dasharray:3 3}
+.ch-svg .lb{font-size:11px;fill:var(--mu)}
+.ch-svg .pt{fill:transparent;cursor:default}
+.ch-svg .pt:hover{fill:var(--pr);fill-opacity:.25}
+@media (max-width:900px){.gt-row,.sl-row{grid-template-columns:120px minmax(0,1fr)}.ch-pace-b{grid-template-columns:1fr}
+  .ch-kv{flex-direction:row;flex-wrap:wrap}}
+.ch-sw.file{background:var(--bg);border:1.5px dashed var(--mu)}
+.gt-file{position:absolute;top:14px;height:18px;border:1.5px dashed var(--mu);border-radius:4px;box-sizing:border-box;font-size:11px;
+  line-height:15px;padding:0 6px;color:var(--mu);white-space:nowrap;overflow:hidden;background:var(--bg)}
+.gt-file.late{border-color:var(--st-late);color:var(--st-late)}
+
+/* =========================== «Рабочее пространство» (руководитель проекта), 22.11.2026 ===========================
+   Календарь, канбан GTD, список дел, реестры. Токены дизайн-системы: задача — синий, веха — сине-зелёный /
+   серебристый, просрочено — красный, отгрузка / оценка — янтарь. */
+.ws-quick{display:grid;grid-template-columns:minmax(0,1fr) 160px 150px 140px auto;gap:8px;margin:0 0 12px;padding:10px 12px;
+  background:var(--bg2);border-radius:var(--radius)}
+.ws-quick input,.ws-quick select,.ws-quick .btn{height:40px;min-height:40px;box-sizing:border-box;font-size:14px}
+.ws-tabs{margin:0 0 12px}
+/* календарь */
+.ws-cal-wrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;align-items:start}
+.ws-cal{padding:12px 14px;margin:0}
+.ws-cal-h{display:flex;align-items:center;gap:10px;margin:0 0 10px}
+.ws-cal-h b{font-size:17px;font-weight:600;min-width:150px;text-align:center}
+.ws-cal-h .fl{min-height:34px;height:34px;width:34px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:50%}
+.ws-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--bd);border-left:1px solid var(--bd)}
+.ws-wd{font-size:12px;color:var(--mu);padding:6px 8px;border-right:1px solid var(--bd);border-bottom:1px solid var(--bd);background:var(--bg2)}
+.ws-day{min-height:104px;padding:4px 6px 6px;border-right:1px solid var(--bd);border-bottom:1px solid var(--bd);display:flex;
+  flex-direction:column;gap:3px;min-width:0;background:var(--bg)}
+.ws-day.we,.ws-wd.we{background:var(--bg2)}
+.ws-day.out{background:var(--bg2)}.ws-day.out .ws-dn span{color:var(--bd)}
+.ws-dn{display:flex;justify-content:space-between;align-items:center;font-size:13px}
+.ws-day.today{box-shadow:inset 0 0 0 2px var(--pr)}
+.ws-day.today .ws-dn span{background:var(--pr);color:var(--prt);border-radius:50%;width:24px;height:24px;display:inline-flex;
+  align-items:center;justify-content:center;font-weight:600}
+.ws-add{opacity:0;color:var(--pr);text-decoration:none;font-size:14px;line-height:1;padding:2px 4px;border-radius:4px}
+.ws-day:hover .ws-add{opacity:1}.ws-add:hover{background:var(--pr-soft)}
+.ws-ev{display:block;font-size:12px;line-height:18px;padding:0 6px;border-radius:4px;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis;border-left:3px solid var(--bd);background:var(--bg2);color:var(--tx)}
+.ws-ev[data-tip]:hover::after{white-space:normal;width:220px}
+.ws-ev.task{border-left-color:var(--pr);background:var(--pr-soft)}
+.ws-ev.plan{border-left-color:var(--st-idle)}
+.ws-ev.done{border-left-color:var(--st-ok);background:var(--db);color:var(--dt)}
+.ws-ev.task.done{text-decoration:line-through}
+.ws-ev.arch,.ws-ev.task.arch{border-left-color:var(--bd);background:var(--bg2);color:var(--mu)}  /* проект в архиве (25.11.2026) */
+.ws-ev.late{border-left-color:var(--st-late);background:var(--rb);color:var(--rt)}
+.ws-ev.ship{border-left-color:var(--st-act);background:var(--pb);color:var(--pt)}
+.ws-ev.lead{border-left-color:var(--st-act)}
+.ws-ev.otk{border-left-color:var(--mu)}
+.ws-more{font-size:12px;color:var(--mu);padding-left:6px}
+.ws-legend{margin:10px 0 0}
+.ws-lg{display:inline-block;width:14px;height:10px;border-radius:2px;border-left:3px solid var(--bd);background:var(--bg2)}
+.ws-lg.task{border-left-color:var(--pr);background:var(--pr-soft)}.ws-lg.plan{border-left-color:var(--st-idle)}
+.ws-lg.done{border-left-color:var(--st-ok);background:var(--db)}.ws-lg.late{border-left-color:var(--st-late);background:var(--rb)}
+.ws-lg.ship{border-left-color:var(--st-act);background:var(--pb)}.ws-lg.lead{border-left-color:var(--st-act)}
+.ws-lg.otk{border-left-color:var(--mu)}
+/* «Сегодня и ближайшее» */
+.ws-agenda{padding:12px 14px;margin:0;position:sticky;top:12px;max-height:calc(100vh - 40px);overflow:auto}
+.ws-agenda h2{margin:0 0 8px}
+.ws-ag-d{font-size:12px;font-weight:600;color:var(--mu);margin:12px 0 4px;text-transform:uppercase;letter-spacing:.03em}
+.ws-ag-d.late{color:var(--st-late)}
+.ws-ag-i{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--bd)}
+.ws-ag-i>i{width:8px;height:8px;border-radius:50%;background:var(--st-idle)}
+.ws-ag-i.task>i{background:var(--pr)}.ws-ag-i.ship>i,.ws-ag-i.lead>i{background:var(--st-act)}.ws-ag-i.late>i{background:var(--st-late)}
+.ws-ag-i span{display:flex;flex-direction:column;min-width:0;font-size:14px}
+.ws-ag-i span a{color:var(--tx);text-decoration:none}.ws-ag-i span a:hover{color:var(--pr)}
+.ws-ag-i em{font-style:normal}
+.ws-tick{width:28px;height:28px;border-radius:50%;border:1px solid var(--bd);background:var(--bg);color:var(--mu);cursor:pointer}
+.ws-tick:hover{border-color:var(--st-ok);color:var(--st-ok)}
+/* канбан */
+.kb{display:grid;grid-template-columns:repeat(5,minmax(200px,1fr));gap:10px;align-items:start;overflow-x:auto}
+.kb-col{background:var(--bg2);border-radius:var(--radius);padding:8px;min-height:200px;border-top:4px solid var(--st-idle)}
+.kb-col.kb-next{border-top-color:var(--pr)}.kb-col.kb-doing{border-top-color:var(--pr)}
+.kb-col.kb-wait{border-top-color:var(--st-act)}.kb-col.kb-done{border-top-color:var(--st-ok)}
+.kb-col.over{box-shadow:inset 0 0 0 2px var(--pr)}
+.kb-col>header{display:flex;justify-content:space-between;align-items:center;padding:2px 4px 8px}
+.kb-n{font-size:12px;color:var(--mu);background:var(--bg);border-radius:10px;padding:0 8px}
+.kb-list{display:flex;flex-direction:column;gap:8px}
+.kb-card{background:var(--bg);border:1px solid var(--bd);border-left:4px solid var(--st-ok);border-radius:6px;padding:8px 10px;cursor:grab}
+.kb-card.late{border-left-color:var(--st-late)}.kb-card.prio{border-left-color:var(--st-act)}
+.kb-card.dragging{opacity:.5}
+.kb-t{font-size:14px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.kb-p{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:var(--pb);
+  color:var(--pt);font-size:11px;font-weight:700;margin-right:6px}
+.kb-meta{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;margin-top:6px}
+.kb-meta .chip{font-size:12px;padding:0 7px;text-decoration:none}
+.kb-act{display:flex;align-items:center;gap:6px;margin-top:6px}
+.kb-mv{width:26px;height:26px;border:1px solid var(--bd);border-radius:50%;background:var(--bg);color:var(--mu);cursor:pointer;font-size:14px}
+.kb-mv:hover{border-color:var(--pr);color:var(--pr)}
+details.kb-ed{flex:1;text-align:center}
+details.kb-ed>summary{list-style:none;cursor:pointer;font-size:12px;color:var(--mu)}
+details.kb-ed>summary::-webkit-details-marker{display:none}
+details.kb-ed>summary:hover{color:var(--pr)}
+details.kb-ed[open]{text-align:left}
+.kb-empty{font-size:13px;color:var(--mu);text-align:center;padding:16px 0}
+/* форма задачи */
+.ws-edit{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px;padding:10px;background:var(--bg2);border-radius:6px}
+.ws-f{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ws-f.wide{grid-column:1/-1}
+.ws-f>span{font-size:12px;color:var(--mu)}
+.ws-f input,.ws-f select{height:40px;min-height:40px;box-sizing:border-box;font-size:14px;width:100%}
+.ws-f textarea{font:inherit;font-size:14px;width:100%;box-sizing:border-box;padding:8px}
+.ws-chk{display:flex;align-items:center;gap:6px;font-size:13px}
+.ws-edit-act{grid-column:1/-1;display:flex;align-items:center;gap:14px;margin-top:4px}
+/* список дел */
+.ws-mail{padding:10px 14px}
+.ws-mail-f{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.ws-mail-f .pl-lab{width:auto}
+.ws-mail-f input{height:40px;min-height:40px;box-sizing:border-box;width:260px}
+.ws-group{margin:14px 0 0}
+.ws-group h2{margin:0 0 6px}
+.ws-group.late h2{color:var(--st-late)}
+.ws-row{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:10px;align-items:start;padding:8px 12px;background:var(--bg);
+  border:1px solid var(--bd);border-left:4px solid var(--pr);border-radius:6px;margin:0 0 6px}
+.ws-group.late .ws-row{border-left-color:var(--st-late)}
+.ws-row.prio{border-left-color:var(--st-act)}.ws-row.done{border-left-color:var(--st-ok);opacity:.75}
+.ws-row.done .ws-row-t{text-decoration:line-through;color:var(--mu)}
+.ws-row-t{font-weight:600}
+.ws-check{width:26px;height:26px;border-radius:6px;border:2px solid var(--bd);background:var(--bg);cursor:pointer;color:var(--prt);margin-top:2px}
+.ws-check:hover{border-color:var(--st-ok)}
+.ws-check.on{background:var(--st-ok);border-color:var(--st-ok)}
+.ws-note{max-width:520px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ws-row details.kb-ed{grid-column:1/-1;text-align:left}
+.ws-row details.kb-ed>summary{display:inline}
+/* реестры */
+.ws-reg-bar{align-items:center}
+.ws-find input{height:36px;min-height:36px;width:280px;border-radius:18px;padding:0 14px;border:1px solid var(--bd)}
+.ws-form{padding:14px 16px}
+.ws-form h2{margin:0 0 10px}
+.ws-form-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px 14px}
+.ws-file{display:flex;align-items:center;gap:12px;margin-bottom:4px}
+.ws-del{margin-left:auto;color:var(--st-late)}
+table.ws-t td{vertical-align:middle}
+table.ws-t tr.hl td{background:var(--pr-soft)}
+table.ws-t tfoot td{background:var(--bg2)}
+@media (max-width:1100px){.ws-cal-wrap{grid-template-columns:1fr}.ws-agenda{position:static;max-height:none}
+  .ws-quick{grid-template-columns:1fr 1fr}.ws-quick input[type=text]{grid-column:1/-1}}
+@media (max-width:760px){.ws-day{min-height:64px}.ws-ev{font-size:0;height:6px;padding:0}.kb{grid-template-columns:repeat(5,240px)}}
+
+/* «Риски» (Risk Register) и матрица Эйзенхауэра, 22.11.2026 */
+.rk-proj{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 12px}
+.rk-proj .pl-lab{width:auto;margin-right:4px}
+.rk-pc{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--bd);border-radius:18px;color:var(--tx);text-decoration:none;font-size:14px}
+.rk-pc:hover,.rk-pc.on{border-color:var(--pr);background:var(--pr-soft)}
+.rk-pc .chip{font-size:12px;padding:0 6px}
+.rk-right{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-left:auto}
+.rk-score{display:inline-flex;align-items:baseline;gap:4px;padding:2px 8px;border-radius:6px;background:var(--bg2)}
+.rk-score b{font-size:16px}.rk-score i{font-style:normal;font-size:11px;color:var(--mu)}
+.rk-score.crit{background:var(--rb);color:var(--rt)}.rk-score.high{background:var(--pb);color:var(--pt)}
+.rk-score.low{background:var(--db);color:var(--dt)}
+.rk-kv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 200px 140px;gap:8px;margin-top:10px}
+.rk-kv>div{background:var(--bg2);border-radius:6px;padding:8px 12px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.rk-kv>div>div{font-size:14px;white-space:pre-line;overflow-wrap:anywhere}
+.rk-kv b{font-size:15px;font-weight:600}
+.rk-kv .late{box-shadow:inset 0 0 0 2px var(--st-late)}
+.rk-foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
+.rk-out{display:flex;align-items:center;height:40px;padding:0 12px;border-radius:6px;font-weight:600;background:var(--bg2)}
+.rk-out.crit{background:var(--rb);color:var(--rt)}.rk-out.high{background:var(--pb);color:var(--pt)}.rk-out.low{background:var(--db);color:var(--dt)}
+/* матрица 5×5 */
+.rk-mx-wrap{padding:14px 16px}
+.rk-mx{display:grid;grid-template-columns:28px repeat(5,minmax(70px,120px));grid-auto-rows:minmax(64px,auto);gap:4px;align-items:stretch;position:relative;padding-left:22px}
+.rk-ax-y{position:absolute;left:-30px;top:50%;transform:rotate(-90deg);font-size:12px;color:var(--mu);white-space:nowrap}
+.rk-ax-x{grid-column:2/-1;text-align:center;font-size:12px;color:var(--mu)}
+.rk-ylab,.rk-xlab{display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--mu)}
+.rk-xlab{min-height:24px}
+.rk-cell{border-radius:6px;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;background:var(--db)}
+.rk-cell.mid{background:var(--wb)}.rk-cell.high{background:var(--pb)}.rk-cell.crit{background:var(--rb)}
+.rk-cell .rk-s{position:absolute;top:4px;left:6px;font-size:11px;color:var(--mu)}
+.rk-cell b{font-size:22px;font-weight:700;color:var(--tx)}
+.rk-cell[data-tip]:hover::after{white-space:normal;width:240px}
+.rk-lg{display:inline-block;width:14px;height:10px;border-radius:2px;background:var(--db)}
+.rk-lg.mid{background:var(--wb)}.rk-lg.high{background:var(--pb)}.rk-lg.crit{background:var(--rb)}
+.rk-kb{border-left-color:var(--st-ok)}.rk-kb.mid{border-left-color:var(--st-idle)}.rk-kb.high{border-left-color:var(--st-act)}.rk-kb.crit{border-left-color:var(--st-late)}
+.rk-ed{flex:1;text-align:center;font-size:12px}
+.ws-ev.risk{border-left-color:var(--st-late);background:var(--bg)}
+.ws-lg.risk{border-left-color:var(--st-late);background:var(--bg)}
+.ws-ag-i.risk>i{background:var(--st-late)}
+.gt-risk{font-size:11px;padding:0 6px;margin-top:2px;align-self:flex-start;text-decoration:none}
+.gt-grp{padding:10px 12px 4px;font-size:13px;font-weight:600;color:var(--pr);border-top:1px solid var(--bd)}
+.ch-grp{margin:0 0 10px}
+/* матрица Эйзенхауэра */
+.eis{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.eis-q{background:var(--bg);border:1px solid var(--bd);border-top:4px solid var(--st-idle);border-radius:var(--radius);padding:10px 12px;min-height:160px}
+.eis-do{border-top-color:var(--st-late)}.eis-plan{border-top-color:var(--pr)}.eis-delegate{border-top-color:var(--st-act)}
+.eis-q>header{display:flex;align-items:baseline;gap:8px;margin:0 0 8px}
+.eis-q>header .kb-n{margin-left:auto}
+.eis-i{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px 0;border-bottom:1px dashed var(--bd)}
+.eis-i>span:first-child{flex:1 1 200px;font-weight:600;font-size:14px}
+@media (max-width:900px){.eis{grid-template-columns:1fr}.rk-kv{grid-template-columns:1fr 1fr}}
+/* календарь: дополнительные виды событий и настройки «что показывать» */
+.ws-ev.fact{border-left-color:var(--st-ok);background:var(--db);color:var(--dt)}
+.ws-ev.deadline{border-left-color:var(--pr)}
+.ws-ev.coop{border-left-color:var(--st-idle);border-left-style:dashed}
+.ws-lg.fact{border-left-color:var(--st-ok);background:var(--db)}.ws-lg.deadline{border-left-color:var(--pr)}
+.ws-lg.coop{border-left-color:var(--st-idle);border-left-style:dashed}
+.ws-ag-i.deadline>i{background:var(--pr)}
+.ws-cs{margin-left:auto}
+.cs-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px;align-items:start}
+.cs-card{padding-bottom:10px}
+.cs-m{align-items:flex-start;padding:8px 14px}
+.cs-t{display:grid;grid-template-columns:18px minmax(0,1fr);column-gap:8px;align-items:center}
+.cs-t .mu{grid-column:2}
+.cs-r{display:flex;gap:10px;align-items:flex-start;padding:10px 14px;cursor:pointer}
+.cs-r>span{display:flex;flex-direction:column}
+.cs-r input{margin-top:4px}
+.cs-note{padding:0 14px}
+@media (max-width:900px){.cs-grid{grid-template-columns:1fr}}
+.ws-psel{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 12px;max-height:220px;overflow:auto;
+  padding:8px 10px;border:1px solid var(--bd);border-radius:6px;background:var(--bg)}
+.ws-pc{display:flex;align-items:baseline;gap:6px;font-size:14px;padding:3px 0;cursor:pointer}
+.ws-pc .mu{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* «Риски проекта» в карточке проекта */
+.prk{display:grid;grid-template-columns:70px minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 10px;margin:0 0 6px;
+  border:1px solid var(--bd);border-left:4px solid var(--st-ok);border-radius:6px}
+.prk.mid{border-left-color:var(--st-idle)}.prk.high{border-left-color:var(--st-act)}.prk.crit{border-left-color:var(--st-late)}
+.prk.closed{border-left-color:var(--st-idle);opacity:.65}
+.prk-t{display:flex;flex-direction:column;gap:2px;min-width:0}
+
+/* светофор проектов, заказчики, журнал общения, документы на отгрузку (22.11.2026) */
+.lt{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--st-ok);flex:0 0 12px}
+.lt.yellow{background:var(--st-act)}.lt.red{background:var(--st-late)}
+.lt-strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 12px}
+.lt-strip .pl-lab{width:auto;margin-right:4px}
+.lt-p{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid var(--bd);border-radius:18px;text-decoration:none;color:var(--tx);font-size:14px}
+.lt-p.red{border-color:var(--st-late);background:var(--rb)}.lt-p.yellow{border-color:var(--st-act);background:var(--pb)}
+.lt-p:hover{box-shadow:inset 0 0 0 1px var(--pr)}
+.lt-chip{display:inline-flex;align-items:center;gap:6px;padding:1px 9px;border-radius:5px;font-size:14px;background:var(--db);color:var(--dt)}
+.lt-chip.yellow{background:var(--pb);color:var(--pt)}.lt-chip.red{background:var(--rb);color:var(--rt)}
+.cu-kv .mini{flex:0 0 200px}
+.cu-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:12px;align-items:start}
+.cu-box{padding:12px 14px}
+.cu-box h2{margin:0 0 10px}
+.cu-logf{display:grid;grid-template-columns:150px 150px 140px minmax(0,1fr);gap:8px;padding:10px;background:var(--bg2);border-radius:6px;margin:0 0 12px}
+.cu-logf .ws-f.wide{grid-column:1/-1}
+.cu-logf .ws-chk,.cu-logf .ws-edit-act{align-self:end}
+.cu-tl{position:relative;padding-left:18px}
+.cu-tl::before{content:"";position:absolute;left:5px;top:4px;bottom:4px;width:2px;background:var(--bd)}
+.cu-ev{position:relative;display:flex;gap:10px;padding:0 0 12px}
+.cu-dot{position:absolute;left:-17px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--pr);border:2px solid var(--bg)}
+.cu-ev-h{font-size:14px;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:baseline}
+.cu-ev-t{white-space:pre-line;margin:2px 0 4px}
+.cu-c{display:flex;flex-direction:column;gap:1px;padding:6px 0;border-bottom:1px dashed var(--bd);font-size:14px}
+.cu-side .btn{margin-top:8px}
+.sp-row{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 10px;margin:0 0 6px;
+  border:1px solid var(--bd);border-left:4px solid var(--st-ok);border-radius:6px}
+.sp-row.no{border-left-color:var(--st-act)}.sp-row.na{border-left-color:var(--st-idle)}
+.sp-ic{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;
+  background:var(--db);color:var(--dt)}
+.sp-row.no .sp-ic{background:var(--pb);color:var(--pt)}.sp-row.na .sp-ic{background:var(--bg2);color:var(--mu)}
+.sp-t{display:flex;flex-direction:column;gap:2px}
+@media (max-width:1100px){.cu-grid{grid-template-columns:1fr}.cu-logf{grid-template-columns:1fr 1fr}}
+/* дизайн 40: реестры «Рабочего пространства» — карточки вместо широкой таблицы (без прокрутки вбок) */
+.ws-reg-bar{flex-wrap:wrap}
+.ws-find{flex:1 1 260px;max-width:420px}
+.ws-find input{width:100%}
+.ws-rc .ocard-name{gap:4px 8px}
+.ws-rc-act{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-left:auto}
+.ws-rc-kv{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.ws-rc-kv>div{flex:0 0 200px;box-sizing:border-box;min-width:0;background:var(--bg2);border-radius:6px;padding:8px 12px;display:flex;flex-direction:column;gap:2px}
+.ws-rc-kv span{font-size:12px;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ws-rc-kv b{font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.ws-rc-kv a{font-size:15px;overflow-wrap:anywhere}
+.ws-rc-kv i{font-style:normal;font-size:12px;color:var(--mu)}
+.ws-rc-kv .ws-bad{background:var(--rb)}.ws-rc-kv .ws-bad b{color:var(--rt)}
+.ws-rc-kv .ws-good{background:var(--db)}.ws-rc-kv .ws-good b{color:var(--dt)}
+.ws-tot{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.ws-tot .mini{flex:0 0 200px}
+/* дизайн 42: кнопки справа в шапке проекта — одна высота (36), один вид; «Отчёт заказчику» — кнопка с выпадающим
+   выбором языка (не квадратная «⋯»), стоит последней */
+.pcard-act .btn,.pcard-act details.more>summary{height:36px;min-height:36px;border-radius:6px}
+.pcard-act details.rep-more{order:5}
+.pcard-act details.rep-more>summary{width:auto;padding:0 14px;font-size:14px;letter-spacing:normal;gap:6px}
+.pcard-act details.rep-more>summary::after{content:"▾";font-size:11px;opacity:.7}
+.pcard-act details.rep-more .more-menu{top:42px;display:flex;flex-direction:column;min-width:170px;padding:6px}
+.pcard-act details.rep-more .more-menu a{padding:8px 10px;border-radius:6px;color:var(--tx);text-decoration:none;font-size:14px}
+.pcard-act details.rep-more .more-menu a:hover{background:var(--pr-soft);color:var(--pr)}
+/* «Диаграммы → Метрики»: кольца показателей и сроков, готовность сборок шкалой 0–100 % */
+.mx-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin-top:10px}
+.mx-d{margin:0;width:130px;text-align:center;background:var(--bg2);border-radius:8px;padding:8px 6px 6px}
+.mx-d svg{width:110px;height:110px;display:block;margin:0 auto}
+.mx-d figcaption{font-size:12px;color:var(--mu);line-height:1.25;min-height:30px}
+.mx-bg{fill:none;stroke:var(--bg)}
+.mx-fg{fill:none;stroke:var(--pr);stroke-linecap:butt}
+.mx-fg.full{stroke:var(--st-ok)}
+.mx-v{font-size:20px;font-weight:700;fill:var(--tx)}
+.mx-s{font-size:10px;fill:var(--mu)}
+.mx-leg{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:13px}
+.mx-leg li{display:grid;grid-template-columns:12px 1fr 28px;gap:6px;align-items:center}
+.mx-leg i{width:12px;height:12px;border-radius:3px}
+.mx-leg b{text-align:right}
+details.mx-tree{margin-top:12px;border-top:1px dashed var(--bd);padding-top:8px}
+details.mx-tree>summary{cursor:pointer;font-weight:600;color:var(--pr)}
+.mx-scale,.mx-a{display:grid;grid-template-columns:minmax(200px,38%) minmax(0,1fr) 52px;gap:10px;align-items:center}
+.mx-ticks{display:flex;justify-content:space-between;font-size:11px;color:var(--mu);padding-top:6px}
+.mx-ticks i{font-style:normal}
+.mx-a{padding:4px 0;border-bottom:1px solid var(--bg2);font-size:14px}
+.mx-a:not(.l2) .mx-an{font-weight:600}
+.mx-a.l2 .mx-an{padding-left:18px;font-size:13px}
+.mx-an{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mx-bar{position:relative;height:14px;border-radius:4px;background:repeating-linear-gradient(90deg,var(--bg2) 0 calc(25% - 1px),var(--bd) calc(25% - 1px) 25%)}
+.mx-bar b{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--pr)}
+.mx-bar b.full{background:var(--st-ok)}
+.mx-p{font-weight:600;text-align:right;font-size:13px}
+
+/* ---- ITP, Progress report, WPS, логистика деталей (23.11.2026) — только токены дизайн-системы ---- */
+.itp-tabs{margin:0 0 12px;flex-wrap:wrap}
+.itp-hd-act{margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.itp-act{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.ocard-top .itp-act{margin-top:0}
+.itp-steps{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;list-style:none;padding:0;margin:10px 0 0}
+.itp-steps li{display:flex;flex-direction:column;gap:2px;padding-left:12px}
+.itp-steps li::before{display:none}
+.itp-facts{margin:0 0 12px}
+.itp-head-f,.itp-new-f{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px 12px;align-items:end;margin-top:8px}
+.itp-head-f input,.itp-head-f select,.itp-new-f input,.itp-new-f select,.itp-head-f .btn,.itp-new-f .btn{height:40px;min-height:40px;box-sizing:border-box}
+.itp-new{position:relative}
+.itp-new>summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center}
+.itp-new>summary::-webkit-details-marker{display:none}
+.itp-new[open] .itp-new-f{position:absolute;right:0;z-index:6;background:var(--bg);border:1px solid var(--bd);border-radius:var(--radius);
+  padding:12px;width:min(560px,92vw);box-shadow:0 6px 20px rgba(0,0,0,.08)}
+.itp-bar{flex-wrap:wrap}
+.itp-bar .ofind{min-height:36px;border:1px solid var(--bd);border-radius:6px;padding:0 10px;max-width:200px}
+.itp-pf{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px 12px;margin-top:8px}
+.itp-pf input{height:40px;box-sizing:border-box}
+.itp-sec{display:flex;align-items:center;gap:10px;margin:18px 0 8px;padding:4px 0;border-bottom:2px solid var(--pr)}
+.itp-sno{font-size:17px;color:var(--pr)}
+.itp-stitle{flex:1;font-size:15px;font-weight:600;text-transform:uppercase;color:var(--pr);border:1px dashed transparent;background:transparent;min-height:32px}
+.itp-stitle:not(:disabled):hover,.itp-stitle:not(:disabled):focus{border-color:var(--bd);background:var(--bg)}
+.itp-stitle:disabled{color:var(--pr);opacity:1}
+.itp-it.blank{opacity:.7}
+.itp-main{display:grid;grid-template-columns:72px minmax(200px,1.3fr) minmax(300px,2fr) 280px;gap:12px}
+.itp-no{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.itp-no b{font-size:15px}
+.itp-it textarea{width:100%;min-height:36px;resize:vertical;font-size:14px;padding:6px 8px;border:1px solid var(--bd);border-radius:6px;box-sizing:border-box;background:var(--bg);color:var(--tx)}
+.itp-it textarea:disabled,.itp-it input:disabled,.itp-it select:disabled{background:var(--bg2);color:var(--tx);opacity:1}
+.itp-rem{margin-top:6px}
+.itp-req{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.itp-req label,.itp-pts label,.itp-row2 label,.itp-fill label{display:flex;flex-direction:column;gap:2px;min-width:0}
+.itp-pts{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.itp-pts select{font-weight:700;text-align:center;padding:2px}
+.itp-row2{display:grid;grid-template-columns:1fr 80px;gap:6px;margin-top:6px}
+.itp-fill{display:grid;grid-template-columns:auto 140px 1fr 90px 90px 90px 1.3fr;gap:8px;align-items:end;margin-top:10px;padding-top:8px;border-top:1px dashed var(--bd)}
+.itp-fill input{height:36px;box-sizing:border-box;width:100%}
+.itp-st{flex-wrap:wrap}
+.itp-st .fl{min-height:32px;padding:0 10px;font-size:13px}
+.c-H{background:var(--rb) !important;color:var(--rt) !important}
+.c-W{background:var(--pb) !important;color:var(--pt) !important}
+.c-R{background:var(--pr-soft) !important;color:var(--pr) !important}
+.c-SP{background:var(--db) !important;color:var(--dt) !important}
+.itp-code{display:inline-block;min-width:40px;text-align:center;font-weight:700;border-radius:6px;padding:2px 6px;background:var(--wb);color:var(--wt)}
+.itp-legend{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px;margin-top:6px}
+.itp-add{display:block;width:100%;margin:8px 0 0;border:1.5px dashed var(--bd);background:transparent;border-radius:var(--radius);padding:8px;color:var(--pr);font-weight:600;cursor:pointer}
+.itp-add:hover{border-color:var(--pr);background:var(--pr-soft)}
+.itp-brig{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-top:8px}
+.itp-brig .pl-lab{width:auto}
+.itp-brig .chip form{display:inline}
+.lg-f{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.lg-f input[type=text]{flex:1 1 240px}
+.adm-tg{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
+.adm-tg input[type=password]{flex:1 1 320px;height:40px;box-sizing:border-box}
+.prg-curve{margin-top:10px;background:var(--bg2);border-radius:6px;padding:6px}
+.prg-svg{width:100%;height:auto;display:block}
+.prg-t input[type=date]{width:140px}
+.prg-cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.prg-cols textarea{width:100%;box-sizing:border-box;margin-top:6px;height:auto}
+.prg-txt{white-space:pre-wrap;margin:6px 0 0}
+@media (max-width:1100px){.itp-main{grid-template-columns:56px 1fr}.itp-main>.itp-req,.itp-main>.itp-side{grid-column:1/-1}
+  .itp-fill{grid-template-columns:1fr 1fr}.itp-fill .itp-st,.itp-fill .itp-cmt{grid-column:1/-1}}
+@media (max-width:700px){.itp-req{grid-template-columns:1fr}}
+
+/* календарь РП: события ITP (23.11.2026) */
+.ws-ev.itp,.ws-lg.itp{border-left-color:var(--pr)}
+
+/* ITP: правки после визуальной проверки (23.11.2026) — рамки в один ряд одной ширины, шрифт полей системный,
+   пустые пункты компактные */
+.itp-steps{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
+.itp-facts{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+.itp-it textarea,.itp-it input,.itp-it select,.itp-stitle{font-family:inherit}
+.itp-it.blank{padding:6px 14px}
+.itp-it.blank .itp-req,.itp-it.blank .itp-side,.itp-it.blank .itp-fill,.itp-it.blank .itp-rem{display:none}
+.itp-it.blank .itp-main{grid-template-columns:72px 1fr}
+.itp-brig .chip .lc-undo{text-decoration:none;padding:0 0 0 4px}
+.prg-cols{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.prg-it>summary .ocard-name b{font-size:17px;font-weight:700;color:var(--tx)}
+/* BOM: деталь из листа больше 2000×6000 — нужен спец. лист (красным); в одной строке вкладок — Excel справа */
+td.bom-special{background:var(--rb)}
+.itp-tabs .bom-xls{margin-left:auto}
+details.ocard>summary .ocard-name b{color:var(--tx)}
+.lg-f label.chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 10px}
+.lg-f label.chip input[type=checkbox],.ocard .ocard-body label.chip input[type=checkbox]{height:auto;min-height:0;width:auto;margin:0}
+/* «Изделия в работе»: группа заказа (23.11.2026) */
+.og-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:14px 0 8px}
+.og-head .og-n{font-size:17px;font-weight:700;color:var(--tx);text-decoration:none}
+.og-head .og-n:hover{color:var(--pr);text-decoration:underline}
+
+/* ITP: режим «один на заказ / у каждого изделия свой» (24.11.2026) */
+.itp-modebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+/* дизайн 57 (24.11.2026): в ведомости участка отметка в одну строку у всех позиций — статус одной ширины,
+   поле и кнопка не переносятся вниз у «можно делать» */
+table.lz.sheet .mk{flex-wrap:nowrap}
+table.lz.sheet .mk>.chip{min-width:112px;text-align:center;justify-content:center;box-sizing:border-box}
+table.lz.sheet .mk-q{min-width:44px}
+
+/* делегировать задачу (24.11.2026): компактный выбор «→» в матрице */
+select.ws-dlg { width: 44px; padding: 2px 4px; }
+
+/* доска рисков (24.11.2026): 6 статусов (добавлен «Оценить») — в одну строку, без прокрутки страницы вбок */
+.kb.rk-board{grid-template-columns:repeat(6,minmax(150px,1fr))}
+@media (max-width:760px){.kb.rk-board{grid-template-columns:repeat(6,220px)}}
+
+/* «Главная»: кнопки «В Google Календарь» / «Из Google Календаря» — одной группой справа (дизайн 66) */
+.ws-gcal{display:flex;gap:8px;align-items:center;margin-left:auto;flex-wrap:wrap}
+
+/* «Поручения моим людям» на «Главной» / «Канбане отдела» (24.11.2026) */
+.ws-dlgs{margin:0 0 12px}
+
+/* ITP: история изменений и предупреждение о чужой правке (24.11.2026) */
+.itp-conflict{margin:0 0 10px;border-left:4px solid var(--st-late);padding:10px 12px}
+.itp-hist{margin:12px 0}
+.itp-hv{display:flex;gap:10px;align-items:baseline;padding:4px 0;border-bottom:1px solid var(--bd)}
+
+/* карточка заказа: «Что мне сделать» и «⋯ Ещё» (24.11.2026) */
+.itp-todo .ocard-top{align-items:center}
+.itp-todo .more-menu form{display:block;margin:2px 0}
+.itp-more-info{margin:10px 0}
+
+/* «Калькулятор технолога» (27.11.2026): слева ввод, справа картинка развёртки и результаты */
+.calc-grid { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
+.calc-in { flex: 0 0 340px; }
+.calc-in input { width: 90px; }
+.calc-out { flex: 1 1 420px; min-width: 0; }
+.calc-pic { color: var(--pr); background: var(--bg2); border: 1px solid var(--bd); border-radius: var(--radius); padding: 8px; margin-bottom: 10px; }
+.calc-svg { display: block; width: 100%; max-height: 520px; }
+/* «Лазерная резка»: DXF деталей — картинка и расчёт (27.11.2026) */
+.dxf-c{min-width:110px}
+.dxf-c details summary{list-style:none;cursor:zoom-in}
+.dxf-c details summary::-webkit-details-marker{display:none}
+.dxf-c .dxf-svg{display:block;width:100px;height:60px;color:var(--pr);background:var(--bg2);border:1px solid var(--bd);border-radius:4px}
+.dxf-c details[open] .dxf-big .dxf-svg{width:min(520px,80vw);height:340px;margin:6px 0}
+.dxf-c .dxf-n{font-size:12px;color:var(--mu);white-space:nowrap}
+.calc-par { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 6px 0; }
+.calc-par label { display: flex; flex-direction: column; font-size: 12px; color: var(--mu); }
+.calc-par input, .calc-par select { margin-top: 2px; }
+.nest-svg { display: block; width: 100%; max-height: 420px; color: var(--pr); }
+.nest-bar { display: block; width: 100%; height: 26px; color: var(--pr); }

@@ -1,0 +1,88 @@
+{% extends "layout.html" %}
+{# «Дополнительные операции»: работы без своей ведомости участка (С, СВ, СК, ПК, ТР, АО, ОК…). Часть проекта — свёрнутая
+   строка с отметками по работам («ТР 3 из 5» — как мини-полосы «Сводной»); внутри — «Отметить все …» и позиции.
+   Пояснения (кто что отмечает) — в руководстве. #}
+{% from "_cards.html" import mini %}
+{% block title %}Дополнительные операции · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Дополнительные операции</h1></div>
+
+<div class="ord-bar">
+  <input type="search" class="ofind" placeholder="Найти: часть проекта, чертёж, наименование" aria-label="Найти">
+  <div class="seg small">
+    <a class="fl{% if f == 'open' %} on{% endif %}" href="{{ url_for('ext.extra', code=code or None) }}">Не выполнено</a>
+    <a class="fl{% if f == 'all' %} on{% endif %}" href="{{ url_for('ext.extra', code=code or None, f='all') }}">Все</a>
+  </div>
+  {% if codes|length > 1 %}
+  <div class="seg small" aria-label="Работа">
+    <a class="fl{% if not code %} on{% endif %}" href="{{ url_for('ext.extra', f=f if f != 'open' else None) }}">все работы</a>
+    {% for c in codes %}<a class="fl{% if c == code %} on{% endif %}" href="{{ url_for('ext.extra', code=c, f=f if f != 'open' else None) }}">{{ c }}</a>{% endfor %}
+  </div>{% endif %}
+</div>
+
+{% for project, rows in groups.items() %}
+{% set st = stats.get(project.id, {}) %}
+<details class="jr ogroup-vk" id="p-{{ project.id }}"
+         data-s="{{ (project.number ~ ' ' ~ (rows|map(attribute='drawing')|join(' ')) ~ ' ' ~ (rows|map(attribute='comp.name')|map('default', '')|join(' ')))|lower }}">
+  <summary>
+    <b>{{ project.number }}</b>
+    <span class="mu">{% for pr in project.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+    <span class="xchips">{% for c, (d, n) in st|dictsort %}{% if not code or c == code %}
+      <span class="xc{{ ' ok' if d == n }}" title="{{ c }}: выполнено {{ d }} из {{ n }}"><b>{{ c }}</b> {{ d }}/{{ n }}</span>{% endif %}{% endfor %}</span>
+  </summary>
+  {% if editable %}
+  <div class="xall">{% for c, (d, n) in st|dictsort %}{% if d < n and (not code or c == code) %}
+    <form method="post" action="{{ url_for('ext.mark_all', project_id=project.id) }}" class="inl"
+          onsubmit="return confirm('Отметить выполненными все «{{ c }}» в {{ project.number }} ({{ n - d }})?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="code_raw" value="{{ c }}">
+      <input type="hidden" name="code" value="{{ code }}"><input type="hidden" name="f" value="{{ f if f != 'open' else '' }}">
+      <button class="btn sec bsm">Отметить все {{ c }} ({{ n - d }})</button></form>
+  {% endif %}{% endfor %}</div>
+  {% endif %}
+  <div class="tw scroll">
+  <table class="asm">
+    <thead><tr><th>Позиция</th><th>Кол.</th><th>Работа</th><th>Статус</th>{% if editable %}<th></th>{% endif %}</tr></thead>
+    <tbody>
+    {% for r in rows %}{% set op = r.op %}
+      <tr id="x-{{ op.id }}" class="{{ 'done' if op.state == 'd' }}">
+        <td><b>{{ r.drawing }}</b>{% if r.pos %} <span class="mu">поз. {{ r.pos }}</span>{% endif %}
+          <div class="mu">{{ r.comp.nr }}{% if r.comp.name %} · {{ r.comp.name }}{% endif %}</div></td>
+        <td>{{ r.comp.qty|qty if r.comp.qty is not none else '' }}</td>
+        <td class="nowrap" title="{{ r.name }}"><b>{{ op.code_raw }}</b></td>
+        <td>{% if op.state == 'd' %}<span class="chip s-d" title="{{ op.done_by.display_name if op.done_by else op.fact_worker }}{% if op.done_at %}, {{ op.done_at|dt }}{% endif %}">✓ выполнено{% if r.auto %} (со сборкой){% endif %}</span>
+            {% elif r.waits %}<span class="chip s-w">ждёт: {{ r.waits }}</span>
+            {% else %}<span class="chip s-p">можно делать</span>{% endif %}</td>
+        {% if editable %}<td class="act-c">
+          <form method="post" action="{{ url_for('ext.mark', op_id=op.id) }}" class="inl">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="code" value="{{ code }}"><input type="hidden" name="f" value="{{ f if f != 'open' else '' }}">
+            {% if op.state == 'd' %}<input type="hidden" name="done" value="0"><button class="lnk" title="Снять отметку">снять</button>
+            {% else %}<input type="hidden" name="done" value="1"><button class="btn bsm">Выполнено</button>{% endif %}
+          </form></td>{% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</details>
+{% else %}
+<div class="tw"><div class="empty">{% if f == 'open' %}Невыполненных работ нет 👍{% else %}Работ нет.{% endif %}
+  {% if not my_codes and editable %} Вашему отделу в «Операциях и отделах» не назначено ни одной работы — обратитесь в IT.{% endif %}</div></div>
+{% endfor %}
+<div class="empty" id="o-none" hidden>Ничего не найдено.</div>
+<script>
+(function () {
+  var row = location.hash && document.getElementById(location.hash.slice(1));   /* после действия — раскрыть часть */
+  var box = row && (row.tagName === "DETAILS" ? row : row.closest("details"));
+  if (box) { box.open = true; if (row !== box) row.scrollIntoView({block: "center"}); }
+  var q = document.querySelector(".ofind"), blocks = document.querySelectorAll(".ogroup-vk");   /* поиск */
+  if (!q) return;
+  q.oninput = function () {
+    var s = q.value.trim().toLowerCase(), shown = 0;
+    blocks.forEach(function (d) { var ok = !s || d.dataset.s.indexOf(s) >= 0; d.hidden = !ok; shown += ok; if (s && ok) d.open = true; });
+    document.getElementById("o-none").hidden = shown > 0;
+  };
+})();
+</script>
+{% endblock %}

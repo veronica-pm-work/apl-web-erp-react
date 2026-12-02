@@ -1,0 +1,28 @@
+{% extends "layout.html" %}
+{# «Мои задачи» (24.11.2026): задачи, которые мне передали (делегировали). Одна задача — одна кнопка «Выполнено». #}
+{% block title %}Мои задачи · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Мои задачи</h1><span class="mu">поручения от руководителя проекта и коллег</span></div>
+{% for t in open_t %}
+<section class="ocard{{ ' st-late' if t.due and t.due < today }}{{ ' st-act' if t.due and t.due == today }}">
+  <div class="ocard-top">
+    <div class="ocard-name"><b>{{ t.title }}</b>
+      <span class="mu">от {{ t.delegated_from.by.display_name }}</span>
+      {% if t.due %}<span class="chip {{ 's-l' if t.due < today else ('s-p' if t.due == today else 's-w') }}">срок {{ t.due.strftime('%d.%m.%Y') }}</span>{% endif %}
+      {% if t.project %}<a class="chip s-i" href="{{ url_for('main.project', project_id=t.project.id) }}">{{ t.project.number }}</a>{% endif %}
+    </div>
+    <form method="post" action="{{ url_for('ws.my_task_done', tid=t.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn">Выполнено</button></form>
+  </div>
+  {% if t.notes %}<div class="ocard-body"><span class="mu sm" style="white-space:pre-line">{{ t.notes }}</span></div>{% endif %}
+</section>
+{% else %}
+<div class="tw"><div class="empty">Открытых поручений нет.</div></div>
+{% endfor %}
+{% if done_t %}<h2>Выполнено</h2>
+{% for t in done_t %}<section class="ocard st-idle"><div class="ocard-top"><div class="ocard-name"><b>{{ t.title }}</b>
+  <span class="mu">от {{ t.delegated_from.by.display_name }}{% if t.done_at %} · {{ t.done_at|dt }}{% endif %}</span></div>
+  <form method="post" action="{{ url_for('ws.my_task_done', tid=t.id) }}" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="undo" value="1"><button class="lc-undo">вернуть в работу</button></form></div></section>{% endfor %}{% endif %}
+{% endblock %}

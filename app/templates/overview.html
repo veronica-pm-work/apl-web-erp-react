@@ -1,0 +1,109 @@
+{% extends "layout.html" %}
+{# «Производство: обзор» (координатор производства / HR): сводка загрузки и карточки заказов — только просмотр. #}
+{% block title %}Производство: обзор · APL Production{% endblock %}
+{% block content %}
+{% macro mini(label, a, tip='') -%}
+  <div class="mini" title="{{ tip or label }}: {{ a[0] }} из {{ a[1] }}">
+    <span>{{ label }}</span>
+    {% if a[1] %}<i><b style="width:{{ (a[0] * 100 / a[1])|round|int }}%"></b></i><em>{{ a[0] }}/{{ a[1] }}</em>
+    {% else %}<em class="mu">—</em>{% endif %}
+  </div>
+{%- endmacro %}
+<div class="ord-head"><h1>Производство: обзор</h1></div>
+
+{# ---------- сводка: главные цифры ---------- #}
+<div class="stat-pills">
+  <span class="sp-i"><b>{{ tiles.live }}</b> в производстве</span>
+  <span class="sp-i"><b>{{ tiles.waiting }}</b> ждут запуска</span>
+  <span class="sp-i{{ ' hot' if tiles.no_brigade }}"><b>{{ tiles.no_brigade }}</b> без бригады</span>
+  <span class="sp-i{{ ' hot' if tiles.overdue }}"><b>{{ tiles.overdue }}</b> срок прошёл</span>
+  <span class="sp-i"><b>{{ tiles.blank_left }}</b> деталей на заготовке</span>
+  <span class="sp-i"><b>{{ tiles.asm_left }}</b> сборок осталось</span>
+</div>
+
+<div class="hr-grid">
+  {# ---------- загрузка участков ---------- #}
+  <section class="hr-panel">
+    <h2>Загрузка участков <span class="mu">работ осталось</span></h2>
+    {% for s in stations %}
+    <div class="hbar" title="{{ s.t }}: осталось {{ s.open }} работ, можно изготавливать сейчас {{ s.ready }}, частей проектов {{ s.parts }}">
+      <span class="hb-l">{{ s.t }}</span>
+      <span class="hb-t"><i style="width:{{ (s.open * 100 / max_station)|round|int }}%"></i></span>
+      <span class="hb-v"><b>{{ s.open }}</b>{% if s.open %} <em>можно сейчас {{ s.ready }}</em>{% endif %}</span>
+    </div>
+    {% else %}<div class="empty">Запущенных в производство заказов нет.</div>{% endfor %}
+  </section>
+  {# ---------- загрузка бригад ---------- #}
+  <section class="hr-panel">
+    <h2>Загрузка бригад <span class="mu">сборок осталось</span></h2>
+    {% for f in fitters %}
+    <div class="hbar" title="{{ f.user.display_name }}: заказов {{ f.orders }}, сборок осталось {{ f.open }}">
+      <span class="hb-l">{{ f.user.display_name }}</span>
+      <span class="hb-t"><i style="width:{{ (f.open * 100 / max_fitter)|round|int }}%"></i></span>
+      <span class="hb-v"><b>{{ f.open }}</b> <em>заказов {{ f.orders }}</em></span>
+    </div>
+    {% else %}<div class="empty">Слесарей-сборщиков в системе нет.</div>{% endfor %}
+    {% if tiles.no_brigade %}<p class="hint warn-t">Заказов без бригады: {{ tiles.no_brigade }} — людей на них пока нет.</p>{% endif %}
+  </section>
+</div>
+
+{# ---------- заказы в работе (у кого нет модуля «Заказы в работе») ---------- #}
+{% if not show_cards %}
+{% elif cards %}
+<h2 class="ov-h">Изделия в работе</h2>
+<div class="ord-bar">
+  <input type="search" class="ofind" placeholder="Найти заказ: номер или изделие" aria-label="Найти заказ">
+  <div class="seg">
+    <button type="button" class="fl on" data-of="all">Все ({{ cards|length }})</button>
+    <button type="button" class="fl" data-of="nobrig">Без бригады ({{ tiles.no_brigade }})</button>
+    <button type="button" class="fl" data-of="late">Срок прошёл ({{ tiles.overdue }})</button>
+  </div>
+</div>
+{% for r in cards %}{% set p = r.project %}{% set pr = r.products[0] %}
+<section class="ocard{{ ' st-late' if r.overdue else (' st-act' if not r.brigade else '') }}" data-s="{{ (p.number ~ ' ' ~ (r.products|map(attribute='name')|join(' ')) ~ ' ' ~ (pr.partner or ''))|lower }}"
+         data-nobrig="{{ 1 if not r.brigade else 0 }}" data-late="{{ 1 if r.overdue else 0 }}">
+  <div class="ocard-top">
+    <div class="ocard-name">
+      <a href="{{ url_for('main.project', project_id=p.id) }}"><b>{{ p.number }}</b></a>
+      <span class="oname">{% for x in r.products %}{{ x.name or x.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+      <span class="mu">{{ pr.partner }}</span>
+      {% if r.launched %}<span class="chip s-p">в производстве</span>{% else %}<span class="chip s-w">не запущен</span>{% endif %}
+    </div>
+    <div class="ocard-prog">
+      {{ mini('Заготовка', r.blank) }}{{ mini('Детали ВК', r.coop) }}{{ mini('Сборки', r.asm) }}{{ mini('Проверка ОТК', r.otk) }}
+    </div>
+  </div>
+  <div class="ocard-body">
+    <div class="ofield brig"><label>Бригада</label>
+      {% for u in r.brigade %}<span class="person">{{ u.display_name }}</span>{% else %}<span class="chip s-l">не назначена</span>{% endfor %}</div>
+    <div class="ofield"><label>Срок</label>{% if r.deadline %}<b>{{ r.deadline.strftime('%d.%m.%Y') }}</b>{% else %}<span class="mu">не задан</span>{% endif %}
+      {% if r.overdue %}<span class="chip s-l">срок прошёл</span>{% endif %}</div>
+  </div>
+</section>
+{% endfor %}
+<div class="empty" id="o-none" hidden>Ничего не найдено.</div>
+<script>
+(function () {
+  var cards = document.querySelectorAll(".ocard"), q = document.querySelector(".ofind"), mode = "all";
+  function apply() {
+    var s = q.value.trim().toLowerCase(), shown = 0;
+    cards.forEach(function (c) {
+      var ok = (!s || c.dataset.s.indexOf(s) >= 0) && (mode === "all" || c.dataset[mode] === "1");
+      c.hidden = !ok; shown += ok;
+    });
+    document.getElementById("o-none").hidden = shown > 0;
+  }
+  q.oninput = apply;
+  document.querySelectorAll("[data-of]").forEach(function (b) {
+    b.onclick = function () {
+      mode = b.dataset.of;
+      document.querySelectorAll("[data-of]").forEach(function (x) { x.classList.toggle("on", x === b); });
+      apply();
+    };
+  });
+})();
+</script>
+{% else %}
+<div class="tw"><div class="empty">Изделий в работе нет.</div></div>
+{% endif %}
+{% endblock %}

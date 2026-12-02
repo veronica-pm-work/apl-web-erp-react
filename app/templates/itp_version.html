@@ -1,0 +1,20 @@
+{% extends "layout.html" %}
+{# Версия ITP (24.11.2026): только просмотр — пункты как были на момент сохранения и отличия от текущего плана. #}
+{% block title %}ITP {{ itp.number }} · версия {{ v.at|dt }} · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{{ url_for('itp.index') }}">Управление заказами</a> › <a href="{{ url_for('itp.view', itp_id=itp.id, tab='plan', p=proj.id if proj else None) }}">Заказ {{ itp.number }}{{ ' · ' ~ proj.number if proj }}</a> › версия</div>
+<div class="ord-head"><h1>ITP {{ proj.number if proj else itp.number }} — версия {{ v.at|dt }}</h1>
+  <span class="mu">сохранил(а) {{ v.by.display_name if v.by else '—' }}</span></div>
+<details class="box bfold wide" open><summary><b>Чем отличается от текущего ITP</b> <span class="mu">{{ to_now|length }}</span></summary>
+  {% for d in to_now %}<div class="mu sm">{{ d }}</div>{% else %}<div class="mu sm">Совпадает с текущим.</div>{% endfor %}
+</details>
+<div class="tw scroll"><table class="lz sheet">
+  <thead><tr><th>№</th><th>Действие</th><th>Документ / критерий</th><th>Пост.</th><th>Покуп.</th><th>3-я ст.</th><th>Статус</th><th>Дата</th><th>№ отчёта</th></tr></thead>
+  <tbody>{% for s in data.sections %}{% set si = loop.index %}
+    <tr class="ord"><td colspan="9"><b>{{ si }}. {{ s.title }}</b></td></tr>
+    {% for it in s['items'] if it.act %}<tr><td>{{ si }}.{{ loop.index }}</td><td>{{ it.act }}</td><td class="sm">{{ it.spec }} {{ it.acc }}</td>
+      <td>{{ it.sup }}</td><td>{{ it.pur }}</td><td>{{ it.tp }}</td><td>{{ it.st or '—' }}</td><td class="nowrap">{{ it.date }}</td><td>{{ it.rep }}</td></tr>{% endfor %}
+  {% endfor %}</tbody>
+</table></div>
+{% endblock %}

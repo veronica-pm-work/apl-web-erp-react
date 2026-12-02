@@ -1,0 +1,49 @@
+{# «Команда проекта» (страница проекта, «Проекты в производстве»): назначенные — карточки (инициалы, имя, роль);
+   бригада — каждый отдельно. Руководителя проекта и инженера по сварке назначают из сотрудников отдела (права IT
+   pcard.team_pm / team_svar — t.can); руководитель проекта может назначить себя сам (pcard.team_self_pm — t.self).
+   Не назначенные — одной строкой. box_id — якорь блока (после действия он раскрыт). #}
+{% macro team_block(team, project, box_id='teamb', title='Команда проекта', cls='box bfold') %}
+{% set named = team|selectattr('people')|list %}
+<details class="{{ cls }}" id="{{ box_id }}">
+  <summary><b>{{ title }}</b>
+    <span class="mu">{% if named %}назначено {{ named|length }} из {{ team|length }}{% else %}пока никто не назначен{% endif %}</span>
+    {% for t in team if t.key == 'pm' %}{% if not t.people %}<span class="chip s-w">руководитель проекта не назначен</span>{% endif %}{% endfor %}</summary>
+  <div class="team2">
+    {% for t in named %}{% for p in t.people %}
+    <div class="tm" title="{{ t.role }}: {{ p.name }}">
+      <i class="av" aria-hidden="true">{{ (p.name.split()|map('first')|join|upper)[:2] }}</i>
+      <div><b>{{ p.name }}</b><span>{{ t.role }}</span></div>
+      {% if p.mid and (t.can or (t.self and p.uid == current_user.id)) %}
+      <form method="post" action="{{ url_for('main.project_team', project_id=project.id) }}" class="inl tm-x"
+            onsubmit="return confirm('Снять {{ p.name }} ({{ t.role|lower }}) из команды проекта {{ project.number }}?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}#{{ box_id }}">
+        <input type="hidden" name="remove" value="{{ p.mid }}"><button title="Снять из команды" aria-label="Снять {{ p.name }}">×</button></form>{% endif %}
+    </div>
+    {% endfor %}{% endfor %}
+  </div>
+  {% set empty = team|rejectattr('people')|list %}
+  {% for t in team if t.can and t.choices %}
+  <form method="post" action="{{ url_for('main.project_team', project_id=project.id) }}" class="tm-add">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}#{{ box_id }}">
+    <input type="hidden" name="role_key" value="{{ t.key }}">
+    <label for="tm-{{ t.key }}-{{ project.id }}">{{ t.role }}{% if t.people %} — ещё{% endif %}:</label>
+    <select id="tm-{{ t.key }}-{{ project.id }}" name="user_id" required>
+      <option value="">— выберите сотрудника —</option>
+      {% for u in t.choices %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}
+    </select>
+    <button class="btn sec bsm">＋ Назначить</button>
+  </form>
+  {% endfor %}
+  {% for t in team if t.self and not t.can and t.self_free %}
+  <form method="post" action="{{ url_for('main.project_team', project_id=project.id) }}" class="tm-add">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}#{{ box_id }}">
+    <input type="hidden" name="role_key" value="{{ t.key }}"><input type="hidden" name="self" value="1">
+    <label>{{ t.role }}:</label>
+    <button class="btn bsm" title="Вы станете руководителем проекта {{ project.number }}">＋ Назначить себя</button>
+  </form>
+  {% endfor %}
+  {% for t in empty if t.can and not t.choices %}<p class="tm-empty">{{ t.role }}: в отделе нет сотрудников — добавьте пользователя в «Пользователях и паролях» (IT).</p>{% endfor %}
+  {% set rest = empty|rejectattr('act')|list %}
+  {% if rest %}<p class="tm-empty">Не назначены: {% for t in rest %}{{ t.role }}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+</details>
+{% endmacro %}

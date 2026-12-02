@@ -1,0 +1,25 @@
+{% extends "layout.html" %}
+{# IT: «Документация» — список файлов docs/ и просмотр выбранного. Начинать с «Руководства». #}
+{% block title %}Документация{% if title %} · {{ title }}{% endif %} · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% if not title %}
+<div class="ord-head"><h1>Документация</h1><span class="mu">ведётся вместе с программой · начните с «Руководства»</span></div>
+<div class="tw">
+<table class="lz sheet">
+  <thead><tr><th>Документ</th><th>О чём</th><th>Обновлён</th></tr></thead>
+  <tbody>
+  {% for d in docs %}
+    <tr><td class="nowrap"><a href="{{ url_for('admin.doc', name=d.name) }}"><b>{{ d.title }}</b></a></td>
+      <td class="mu">{{ d.about }}</td><td class="nowrap mu sm">{{ d.updated }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="crumb"><a href="{{ url_for('admin.docs') }}">Документация</a> › {{ title }}</div>
+<div class="ord-head"><h1>{{ title }}</h1>
+  <a class="btn sec bsm" href="{{ url_for('admin.doc', name=name, raw=1) }}">⬇ Файл .md</a></div>
+<div class="box doc">{{ body }}</div>
+{% endif %}
+{% endblock %}

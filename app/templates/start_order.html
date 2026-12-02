@@ -1,0 +1,79 @@
+{% extends "layout.html" %}
+{# «Загрузка проекта TRL»: три шага одной страницей; каждый сворачивается, открытый шаг запоминается в браузере #}
+{% from "_cards.html" import progress, mini %}
+{% block title %}Загрузка проекта TRL · APL Production{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Загрузка проекта TRL</h1></div>
+
+{% set nl = cards|rejectattr('launched')|list|length %}
+<div class="steps">
+{% if can_load %}
+<details class="box step" id="st-load" open>
+  <summary><span class="sn">1</span><b>Загрузить проект в работу</b><span class="mu">Excel или PDF</span></summary>
+  <form method="post" action="{{ url_for('main.import_upload') }}" enctype="multipart/form-data" class="dropzone">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="file"><b>📄 Выберите файл проекта</b>
+      <span class="mu">Сначала будет предпросмотр — ничего не запишется без подтверждения.</span></label>
+    <input type="file" id="file" name="file" accept=".xlsx,.pdf" required onchange="this.form.submit()">
+  </form>
+  <details class="addc" style="margin-top:8px"><summary class="lnk">Нет файла? Создать проект вручную</summary>
+    <form method="post" action="{{ url_for('main.project_new') }}" class="act">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="text" name="number" placeholder="Номер проекта, напр. 26120/03.1" maxlength="50" required aria-label="Номер нового проекта">
+      <button class="btn sec">+ Новый проект</button>
+    </form>
+  </details>
+</details>
+{% endif %}
+
+{% if show_sum %}
+<details class="box step" id="st-sum">
+  <summary><span class="sn">2</span><b>Сводная по изделиям</b>
+    <span class="mu">в работе: {{ cards|length }}{% if nl %} · не запущены: {{ nl }}{% endif %}</span></summary>
+  {% for r in cards %}{% set p = r.project %}
+  <section class="ocard">
+    <div class="ocard-top">
+      <div class="ocard-name">
+        <a href="{{ url_for('main.project', project_id=p.id) }}"><b>{{ p.number }}</b></a>
+        <span class="oname">{% for x in r.products %}{{ x.name or x.code }}{{ ', ' if not loop.last }}{% else %}<span class="mu">без изделия</span>{% endfor %}</span>
+        {% if r.launched %}<span class="chip s-p">в производстве</span>{% elif r.products %}<span class="chip s-w">не запущен</span>{% endif %}
+      </div>
+      {{ progress(r) }}
+    </div>
+  </section>
+  {% else %}<div class="empty">Проектов в работе нет.</div>{% endfor %}
+  {% if cards %}<p style="margin:8px 0 0"><a class="btn sec bsm" href="{{ url_for('main.index') }}">Открыть полную сводную</a></p>{% endif %}
+</details>
+{% endif %}
+
+{% if show_vk %}
+{% set wait = namespace(n=0) %}{% for p, st in vk %}{% set wait.n = wait.n + (p.parts|length) - st.get('done', 0) %}{% endfor %}
+<details class="box step" id="st-vk">
+  <summary><span class="sn">3</span><b>Детали ВК</b>
+    <span class="mu">{% if wait.n %}ещё в пути: {{ wait.n }}{% elif vk %}все проверены ОТК{% else %}нет{% endif %}</span></summary>
+  {% if vk %}
+  <div class="tw"><table>
+    <thead><tr><th>Часть проекта</th><th>Проверено ОТК</th><th title="Ведомость · Заказ · Приёмка · Контроль">Где сейчас</th></tr></thead>
+    <tbody>
+    {% for p, st in vk %}
+      <tr><td><a href="{{ url_for('main.coop', project=p.id) }}"><b>{{ p.number }}</b></a></td>
+        <td>{{ mini('', [st.get('done', 0), p.parts|length], 'Проверено ОТК') }}</td>
+        <td class="mu">{% for key, label in (('sheet', 'ведомость'), ('order', 'заказ'), ('send', 'отправка на ВК'), ('recv', 'приёмка'), ('qc', 'контроль')) %}{% if st.get(key) %}<span class="chip s-w">{{ label }}: {{ st[key] }}</span> {% endif %}{% endfor %}
+          {% if st.get('done', 0) == p.parts|length %}<span class="chip s-d">✓ всё</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p style="margin:8px 0 0"><a class="btn sec bsm" href="{{ url_for('main.coop') }}">Открыть «Перечень деталей ВК»</a></p>
+  {% else %}<div class="empty">В ваших проектах деталей внешней кооперации нет.</div>{% endif %}
+</details>
+{% endif %}
+</div>
+<script>
+(function () {  /* какие шаги открыты — помнит браузер */
+  document.querySelectorAll("details.step").forEach(function (d) {
+    try { var v = localStorage.getItem("apl-" + d.id); if (v !== null) d.open = v === "1"; } catch (e) {}
+    d.addEventListener("toggle", function () { try { localStorage.setItem("apl-" + d.id, d.open ? "1" : "0"); } catch (e) {} });
+  });
+})();
+</script>
+{% endblock %}

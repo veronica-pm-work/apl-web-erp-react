@@ -1,0 +1,16 @@
+Flask>=3.0,<4
+Flask-Login>=0.6.3
+Flask-SQLAlchemy>=3.1
+Flask-WTF>=1.2
+Flask-Migrate>=4.0   # миграции схемы (Alembic), папка migrations/
+SQLAlchemy>=2.0
+openpyxl>=3.1
+xlrd>=2.0         # чтение старого Excel .xls (журнал WPS по образцу «List of used WPS's»)
+pdfplumber>=0.11     # чтение PDF «Traceability List» (вместе с ним ставится pypdfium2)
+pypdfium2>=4.0
+ezdxf>=1.1         # DXF деталей в «Лазерной резке»: длина реза, пробивки, картинка (app/dxf_view.py)
+python-dotenv>=1.0
+tzdata            # база часовых поясов (нужна на Windows для Europe/Tallinn)
+waitress>=3.0     # production-сервер (работает и на Windows, и на Linux)
+pytest>=8.0       # только для запуска тестов
+ironnest>=0.6; python_version >= "3.13"   # колёса только для Python 3.13+; на 3.11/3.12 «Листы» раскладки покажут сообщение, трубы работают; «Раскладка» листов в калькуляторе технолога (app/nesting.py), MPL-2.0, без изменений

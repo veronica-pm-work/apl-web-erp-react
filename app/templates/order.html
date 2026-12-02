@@ -1,0 +1,63 @@
+{% extends "layout.html" %}
+{# Карточка заказа: заказ 26100 = изделия (части проекта) + ITP + Progress report целиком и по изделиям.
+   Красная плашка — изделия без ITP. Пояснения — docs/11_manual («Карточка заказа»). #}
+{% from "_cards.html" import mini %}
+{% block title %}Заказ {{ base }} · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% set rag_chip = {'RED': 's-l', 'AMBER': 's-p', 'GREEN': 's-d', 'DONE': 's-d'} %}
+<div class="ord-head"><h1>Заказ {{ base }}</h1><span class="mu">{{ customer }}{% if rows %} · изделий: {{ rows|length }}{% endif %}</span></div>
+
+<section class="ocard{{ ' st-late' if no_itp }}">
+  <div class="ocard-top"><div class="ocard-name"><b>ITP</b>
+    {% for i in itps %}{% if i in seen %}<a class="chip s-i" href="{{ url_for('itp.view', itp_id=i.id) }}">ITP {{ i.number }}{% if i.title %} · {{ i.title }}{% endif %}</a>{% else %}<span class="chip s-i">ITP {{ i.number }}</span>{% endif %}
+      {% if i.empty %}<span class="chip {{ 's-w' if i.empty.not_needed_at else 's-p' }}">{{ 'ITP не нужен' if i.empty.not_needed_at else 'пустой ITP' }}</span>{% endif %}
+      {% set na = next_action(i) %}{% if na %}<span class="mu">сейчас: {{ na }}</span>{% endif %}
+    {% endfor %}
+    {% if no_itp %}<span class="chip s-l">ITP не привязан: {{ no_itp|map(attribute='p.number')|join(', ') }}</span>{% elif not itps %}<span class="chip s-l">ITP не привязан</span>{% endif %}
+  </div></div>
+</section>
+
+{% if prog %}{% set r = prog.r %}
+<section class="ocard{{ ' st-late' if r.status == 'RED' }}{{ ' st-act' if r.status == 'AMBER' }}">
+  <div class="ocard-top"><div class="ocard-name"><b>Progress report — весь заказ</b>
+    {% if r.pos %}<span class="chip {{ rag_chip.get(r.status, 's-w') }}">{{ r.status }}</span>{% endif %}<span class="mu">{{ r.cust }}</span></div>
+    <a class="btn sec bsm" href="{{ url_for('prg.view', itp_id=prog.itp.id, lang='ru') }}">Открыть отчёт</a></div>
+  <div class="pll-facts itp-facts">
+    <span><i>Факт</i><b>{{ '%.1f'|format(r.t_act * 100) }}%</b></span>
+    <span><i>План</i><b>{{ '%.1f'|format(r.t_plan * 100) }}%</b></span>
+    <span><i>Отклонение</i><b>{{ '%+.1f'|format((r.t_act - r.t_plan) * 100) }} п.п.</b></span>
+    <span><i>Поставка к контракту, дн.</i><b>{{ '%+d'|format(r.delay) if r.delay is not none else '–' }}</b></span>
+  </div>
+  {% if r.pos|length > 1 %}
+  <div class="tw" style="margin-top:8px"><table class="lz sheet">
+    <thead><tr><th>Изделие</th><th>Описание</th><th>Вес в заказе</th><th>План</th><th>Факт</th><th>Поставка по контракту</th><th>Прогноз</th><th>Статус</th></tr></thead>
+    <tbody>{% for it in r.pos %}<tr><td class="nowrap"><b>{{ it.id }}</b></td><td>{{ it.desc }}</td><td>{{ '%.0f%%'|format(it.wpo * 100) }}</td>
+      <td>{{ '%.1f'|format(it.plan * 100) }}%</td><td><b>{{ '%.1f'|format(it.act * 100) }}%</b></td>
+      <td>{{ it.contract.strftime('%d.%m.%Y') if it.contract else '–' }}</td><td>{{ it.fc.strftime('%d.%m.%Y') if it.fc else '–' }}</td>
+      <td><span class="chip {{ rag_chip.get(it.rag, 's-w') }}">{{ it.rag }}</span></td></tr>{% endfor %}</tbody></table></div>
+  {% endif %}
+</section>
+{% endif %}
+
+<h2>Изделия заказа</h2>
+{% for x in rows %}{% set p = x.p %}
+<section class="ocard{{ ' st-idle' if x.done }}{{ ' st-act' if not x.done and not x.released }}">
+  <div class="ocard-top">
+    <div class="ocard-name"><a href="{{ url_for('main.project', project_id=p.id) }}"><b>{{ p.number }}</b></a>
+      <span class="oname">{{ (x.pr.name or x.pr.code) if x.pr else '' }}</span>
+      {% if x.bom %}<span class="chip s-w">BOM</span>{% endif %}
+      {% if x.done %}<span class="chip s-d">завершено</span>
+      {% elif not x.released %}<span class="chip s-p">чертежи не выданы в производство</span>
+      {% elif x.launched %}<span class="chip s-i">в производстве</span>
+      {% else %}<span class="chip s-w">ждёт запуска мастером</span>{% endif %}
+      {% if not x.itp %}<span class="chip s-l">ITP не привязан</span>{% endif %}
+    </div>
+    <span class="mu">{% if x.brigade %}бригада: {{ x.brigade|map(attribute='display_name')|join(' / ') }}{% else %}бригада не назначена{% endif %}{% if x.deadline %} · срок {{ x.deadline.strftime('%d.%m.%Y') }}{% endif %}</span>
+  </div>
+  <div class="ocard-prog">{% for label, a in x.prog %}{{ mini(label, a) }}{% endfor %}</div>
+</section>
+{% else %}
+<div class="tw"><div class="empty">Изделий в заказе пока нет.</div></div>
+{% endfor %}
+{% endblock %}

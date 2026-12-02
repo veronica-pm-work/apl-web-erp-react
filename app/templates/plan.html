@@ -1,0 +1,95 @@
+{% extends "layout.html" %}
+{# «Плановые даты» (руководитель проекта, маркетинг): части проектов в работе; по каждому этапу — плановая дата
+   (поле) и факт по отметкам в программе (✓ дата — сделано; красным — плановая дата прошла, этап не сделан;
+   «—» — этапа в проекте нет). Плашки — фильтры: все / без плановых дат / отстают. Карточка на часть проекта
+   (с 22.11.2026, дизайн 26): этапы — рамки в сетке без прокрутки вбок; «Сохранить даты» — внизу карточки.
+   Пояснения — docs/11_manual («Плановые даты»). #}
+{% block title %}Плановые даты · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Плановые даты</h1><span class="mu">этапы части проекта: план и факт по отметкам в программе</span></div>
+
+{% set n_miss = all_rows|selectattr('missing')|list|length %}{% set n_late = all_rows|selectattr('late')|list|length %}
+<div class="stat-pills">
+  <a class="sp-i{{ ' on' if f == 'all' }}" href="{{ url_for('plan.index') }}"><b>{{ all_rows|length }}</b> в работе</a>
+  <a class="sp-i{{ ' on' if f == 'missing' }}{{ ' hot' if n_miss }}" href="{{ url_for('plan.index', f='missing') }}"><b>{{ n_miss }}</b> без плановых дат</a>
+  <a class="sp-i{{ ' on' if f == 'late' }}{{ ' hot' if n_late }}" href="{{ url_for('plan.index', f='late') }}"><b>{{ n_late }}</b> отстают от плана</a>
+</div>
+
+{% for r in rows %}{% set p = r.p %}
+{# карточка части проекта (дизайн 26): без таблицы и прокрутки вбок; этапы — рамки, переносятся на новую строку #}
+<section class="ocard pl-card{{ ' st-late' if r.late else (' st-act' if r.missing else '') }}" id="p-{{ p.id }}">
+  <div class="ocard-top">
+    <div class="ocard-name"><a href="{{ url_for('main.project', project_id=p.id) }}"><b>{{ p.number }}</b></a>
+      <span class="oname">{{ r.pr.name or r.pr.code }}</span>
+      <span class="mu">{{ r.pr.partner }}{% if r.pm %} · РП: {{ r.pm|join(', ') }}{% endif %}</span></div>
+    <div class="pl-top-r">
+      {% if r.late %}<span class="chip s-l">отстаёт: {{ r.late }}</span>{% endif %}
+      {% if r.missing %}<span class="chip s-p">нет дат: {{ r.missing }}</span>{% endif %}
+      <span class="mu sm">отгрузка по файлу</span> <b>{{ r.pr.ship_date or '—' }}</b>
+    </div>
+  </div>
+
+  {% if show_lead %}
+  <div class="pl-lead-b">
+    <span class="pl-lab">Оценка производства</span>
+    {% if edit_lead %}
+    <form method="post" action="{{ url_for('plan.save_lead', project_id=p.id) }}" class="pl-lf">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="f" value="{{ f if f != 'all' else '' }}">
+      <input type="date" name="lead" value="{{ r.lead.plan_date.isoformat() if r.lead else '' }}" class="pl-in{{ ' pl-empty' if not r.lead }}" aria-label="{{ p.number }}: готовность по оценке производства">
+      <input type="text" name="note" maxlength="1000" value="{{ r.lead_note.text if r.lead_note else '' }}" placeholder="загрузка, риски…" aria-label="{{ p.number }}: комментарий производства">
+      <button class="btn sec">Сохранить оценку</button></form>
+    {% elif r.lead or r.lead_note %}
+      {% if r.lead %}<b>готовность к {{ r.lead.plan_date.strftime('%d.%m.%Y') }}</b>{% endif %}
+      {% if r.lead_note %}<span>{{ r.lead_note.text }}</span>{% endif %}
+      <span class="mu sm">{{ (r.lead.set_by.display_name if r.lead and r.lead.set_by) or (r.lead_note.updated_by.display_name if r.lead_note and r.lead_note.updated_by) or '' }}</span>
+    {% else %}<span class="mu">ещё нет — руководитель производства получил письмо</span>{% endif %}
+  </div>
+  {% endif %}
+
+  <div class="pl-steps">
+    {% for c in r.cells %}
+    <div class="pl-st{{ ' na' if not c.need }}{{ ' ok' if c.need and c.fact }}{{ ' bad' if c.late }}">
+      <span class="pl-lab">{{ c.label }}</span>
+      {% if not c.need %}<span class="mu sm">этапа нет в проекте</span>
+      {% else %}
+        {% if edit %}<input type="date" name="{{ c.key }}" form="pf-{{ p.id }}" value="{{ c.plan.plan_date.isoformat() if c.plan else '' }}"
+               aria-label="{{ p.number }}: {{ c.label }} — плановая дата" class="pl-in{{ ' pl-empty' if not c.plan and not c.fact }}">
+        {% elif c.plan %}<b>{{ c.plan.plan_date.strftime('%d.%m.%Y') }}</b>
+        {% else %}<span class="mu">нет плана</span>{% endif %}
+        <span class="sm pl-f">
+        {% if c.fact == true %}<span class="pl-ok">✓ сделано</span>
+        {% elif c.fact %}<span class="pl-ok" title="Факт по отметкам в программе">✓ {{ c.fact.strftime('%d.%m') }}</span>{% if c.slip and c.slip > 0 %} <span class="pl-slip" title="Позже плана">+{{ c.slip }} дн.</span>{% endif %}
+        {% elif c.late %}<span class="pl-lt">просрочено</span>
+        {% else %}<span class="mu">не сделано</span>{% endif %}
+        </span>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% if edit %}
+  <form method="post" action="{{ url_for('plan.save', project_id=p.id) }}" id="pf-{{ p.id }}" class="pl-save">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="f" value="{{ f if f != 'all' else '' }}">
+    <button class="btn">Сохранить даты</button></form>
+  {% endif %}
+</section>
+{% else %}
+<div class="tw"><div class="empty">{{ 'Нет частей проектов по этому фильтру.' if f != 'all' else 'Нет частей проектов в работе.' }}</div></div>
+{% endfor %}
+<details class="help-d"><summary>Как программа отмечает, что этап выполнен, и кто получает напоминания</summary>
+  <p class="mu sm">В каждом этапе две даты. <b>План</b> — дату ставите вы. <b>Выполнено</b> (✓ с датой) — программа
+  ставит сама, когда в ней отмечены все нужные работы:</p>
+  <ul class="mu sm">
+    <li>Запуск в производство — мастер нажал «Отправить в производство»;</li>
+    <li>Заготовка готова — отмечены все работы участков заготовки;</li>
+    <li>Детали ВК проверены — входной контроль прошли все детали кооперации;</li>
+    <li>Сборка готова — отмечены все сборки (СБО);</li>
+    <li>Приёмка ОТК — приняты все позиции журнала предъявления;</li>
+    <li>Отгрузка — проект закрыт или все работы выполнены.</li>
+  </ul>
+  <p class="mu sm">Если выполнено позже плана — рядом «+N дн.»; если плановая дата прошла, а этап не выполнен —
+  «просрочено». Если плановых дат нет, раз в неделю приходит письмо руководителю проекта и маркетингу, а руководителю
+  производства — просьба дать оценку сроков («Оценка производства»). По этой оценке руководитель проекта и маркетинг
+  ставят согласованные даты. Адреса писем — «Почта уведомлений».</p>
+</details>
+{% endblock %}

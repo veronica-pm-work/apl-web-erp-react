@@ -1,0 +1,94 @@
+{# NDT части проекта (25.11.2026 — общий для страницы NDT и вкладки «NDT» карточки заказа). Нужны данные ndt.project_ctx;
+   back — куда вернуться после кнопок; in_order — во вкладке заказа (без поиска). #}
+{% from "_ndt_macros.html" import upload_btn, skip_btn %}
+{% from "_cards.html" import search_bar, search_script %}
+  {% if ndt %}<div class="ndt-act">
+    <a class="btn sec bsm" href="{{ url_for('ndt.download', file_id=ndt.id) }}">⬇ Файл NDT</a>
+    {% if can_upload %}{{ upload_btn(project, true, back) }}{% endif %}
+  </div>{% endif %}
+{% if not ndt %}
+<div class="tw"><div class="empty">NDT к этой части проекта ещё не загружен.
+  {% if project.ndt_skip %}<div class="mu sm">Отмечено «NDT не нужен».</div>{% endif %}
+  {% if can_upload or can_skip %}<div style="margin-top:10px">{% if can_upload and not project.ndt_skip %}{{ upload_btn(project, false, back) }}{% endif %}{% if can_skip %}{{ skip_btn(project, project.ndt_skip is not none, back) }}{% endif %}</div>{% endif %}</div></div>
+{% else %}
+{% set n_need = groups|selectattr('need')|list|length %}{% set n_bad = groups|selectattr('bad')|list|length %}
+<div class="stat-pills">
+  <span class="sp-i"><b>{{ ndt.welds|length }}</b> швов · VT 100%</span>
+  <span class="sp-i"><b>{{ rows|selectattr('need')|list|length }}</b> с PT/MT или RT/UT</span>
+  <span class="sp-i{{ ' hot' if problems }}"><b>{{ problems }}</b> нет контроля в маршруте</span>
+  {% if not_found %}<span class="sp-i hot"><b>{{ not_found }}</b> чертёж не найден в проекте</span>{% endif %}
+</div>
+<details class="box bfold wide ndt-meta"><summary><b>Данные карты NDT</b><span class="mu">{{ meta.get('Форма', '') }} · загрузил {{ ndt.uploaded_by.display_name if ndt.uploaded_by else '' }}, {{ (ndt.uploaded_at|dt).split(' ')[0] }}</span></summary>
+  <div class="hdr">{% for k, v in meta.items() %}{% if v and k != 'Форма' %}<div><span>{{ k }}</span><b>{{ v }}</b></div>{% endif %}{% endfor %}</div>
+</details>
+{% if not in_order %}{{ search_bar("Найти: чертёж, № шва, описание", [("all", "Все сборки", groups|length), ("bad", "Нет контроля", n_bad),
+     ("need", "С PT/MT · RT/UT", n_need)]) }}{% endif %}
+{% for g in groups %}{% set c = g.comp %}
+<details class="ocard ndt-g{{ ' st-act' if g.bad }}"{{ ' open' if g.bad }}
+         data-s="{{ (g.drawing ~ ' ' ~ (c.name if c and c.name else '') ~ ' ' ~ (g.rows|map(attribute='weld.weld_no')|join(' ')) ~ ' ' ~ (g.rows|map(attribute='weld.description')|join(' ')))|lower }}"
+         data-bad="{{ 1 if g.bad else 0 }}" data-need="{{ 1 if g.need else 0 }}">
+  <summary class="ocard-top">
+    <div class="ocard-name">
+      <b>{{ g.drawing }}</b>
+      {% if c %}<span class="oname">поз. {{ c.nr }}{% if c.name %} · {{ c.name }}{% endif %}</span>{% endif %}
+      <span class="mu">швов: {{ g.rows|length }}</span>
+      {% if c is none %}<span class="chip s-w" title="Такого чертежа нет в составе части проекта">нет в составе проекта</span>
+      {% elif g.bad %}<span class="chip s-l" title="Нужна работа контроля в маршруте сборки: PT/MT — ДСЦ или МПД, RT/UT — ГАМ или УЗК">нет контроля в маршруте: {{ g.bad }}</span>
+      {% elif g.need %}<span class="chip s-d">✓ {{ g.methods|sort|join(', ') }} — есть в маршруте</span>
+      {% else %}<span class="chip">только VT</span>{% endif %}
+    </div>
+    {% if c %}<div class="ndt-route" title="Маршрут сборки">{% for o in c.ops_sorted %}<span class="{{ 'rc' if o.code in ('ДСЦ', 'МПД', 'ГАМ', 'УЗК') }}">{{ o.code_raw }}</span>{% endfor %}</div>{% endif %}
+  </summary>
+  <div class="tw"><table class="ndt-t">
+    <thead><tr><th>№ шва</th><th>Описание</th><th title="Капиллярный / магнитопорошковый">PT/MT</th><th title="Радиография / ультразвук">RT/UT</th><th>Контроль в маршруте</th></tr></thead>
+    <tbody>
+    {% for r in g.rows %}{% set w = r.weld %}
+      <tr><td class="nowrap"><b>{{ w.weld_no }}</b></td>
+        <td>{{ w.description }}{% if w.remarks %}<div class="mu">{{ w.remarks }}</div>{% endif %}</td>
+        <td>{{ w.pt_mt or '—' }}</td><td>{{ w.rt_ut or '—' }}</td>
+        <td>{% for label, ok, codes in r.need %}
+              {% if ok %}<span class="chip s-d">{{ label }} ✓</span>
+              {% elif ok is none %}<span class="chip s-w">{{ label }}: ?</span>
+              {% else %}<span class="chip s-l" title="Нужна работа {{ codes }} в маршруте сборки">{{ label }}: нужна {{ codes }}</span>{% endif %}
+            {% else %}<span class="mu">только VT</span>{% endfor %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</details>
+{% endfor %}
+{% if not in_order %}{{ search_script() }}{% endif %}
+{% if can_upload and ndt %}{# правка строк NDT и откат на шаг назад (сварочный отдел, 24.11.2026) #}
+<details class="box bfold wide" id="edit-{{ project.id }}" style="margin-top:12px"><summary><b>Править строки NDT</b><span class="mu">изменить, удалить, добавить</span></summary>
+  {% if last_change %}<form method="post" action="{{ url_for('ndt.undo', project_id=project.id) }}" class="inl"
+        onsubmit="return confirm('Отменить последнее изменение NDT ({{ last_change.what }})?')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if back %}<input type="hidden" name="next" value="{{ back }}">{% endif %}
+    <button class="btn sec bsm">↶ Отменить последнее изменение</button>
+    <span class="mu sm">{{ last_change.what }} — {{ last_change.by.display_name if last_change.by else '' }}, {{ last_change.at|dt }}</span></form>{% endif %}
+  <form method="post" action="{{ url_for('ndt.save_rows', project_id=project.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if back %}<input type="hidden" name="next" value="{{ back }}">{% endif %}
+    <div class="tw scroll"><table class="lz sheet">
+      <thead><tr><th>№ шва</th><th>Чертёж</th><th>Описание</th><th>PT / MT</th><th>RT / UT</th><th>Примечание</th><th>Удалить</th></tr></thead>
+      <tbody>{% for w in ndt.welds %}<tr><input type="hidden" name="id" value="{{ w.id }}">
+        <td><input type="text" name="weld_no" value="{{ w.weld_no }}" maxlength="20" style="width:70px" aria-label="№ шва"></td>
+        <td><input type="text" name="drawing" value="{{ w.drawing }}" maxlength="120" aria-label="Чертёж"></td>
+        <td><input type="text" name="description" value="{{ w.description }}" maxlength="300" aria-label="Описание"></td>
+        <td><input type="text" name="pt_mt" value="{{ w.pt_mt }}" maxlength="20" style="width:70px" aria-label="PT / MT"></td>
+        <td><input type="text" name="rt_ut" value="{{ w.rt_ut }}" maxlength="20" style="width:70px" aria-label="RT / UT"></td>
+        <td><input type="text" name="remarks" value="{{ w.remarks }}" maxlength="300" aria-label="Примечание"></td>
+        <td class="c"><input type="checkbox" name="drop" value="{{ w.id }}" aria-label="Удалить строку"></td></tr>{% endfor %}
+      <tr><input type="hidden" name="id" value="new">
+        <td><input type="text" name="weld_no" maxlength="20" style="width:70px" placeholder="новая" aria-label="№ шва"></td>
+        <td><input type="text" name="drawing" maxlength="120" aria-label="Чертёж"></td><td><input type="text" name="description" maxlength="300" aria-label="Описание"></td>
+        <td><input type="text" name="pt_mt" maxlength="20" style="width:70px" aria-label="PT / MT"></td><td><input type="text" name="rt_ut" maxlength="20" style="width:70px" aria-label="RT / UT"></td>
+        <td><input type="text" name="remarks" maxlength="300" aria-label="Примечание"></td><td></td></tr></tbody></table></div>
+    <div class="adm-form-act"><button class="btn">Сохранить</button><span class="hint">Ошиблись — «↶ Отменить последнее изменение».</span></div>
+  </form>
+</details>
+{% endif %}
+{% if project.ndt_files|length > 1 %}
+<details class="box bfold wide" style="margin-top:12px"><summary><b>Прежние загрузки</b><span class="mu">{{ project.ndt_files|length - 1 }}</span></summary>
+  {% for f in project.ndt_files[1:] %}<div class="mu">{{ f.original_name }} — {{ f.uploaded_by.display_name if f.uploaded_by else '' }}, {{ f.uploaded_at|dt }}
+    · <a href="{{ url_for('ndt.download', file_id=f.id) }}">скачать</a></div>{% endfor %}
+</details>
+{% endif %}
+{% endif %}

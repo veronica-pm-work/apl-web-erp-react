@@ -1,0 +1,76 @@
+{% extends "layout.html" %}
+{# Карточка сотрудника (IT): данные — сеткой в две колонки; пароль; «Закладки» — как у отдела или свои (список модулей
+   плашками-галочками). Пояснения — в руководстве (docs/11_manual, раздел для IT). #}
+{% from "_password.html" import password_field, password_script %}
+{% block title %}{{ u.username }} · Пользователи · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{{ url_for('admin.users') }}">Пользователи и пароли</a> › {{ u.username }}</div>
+<div class="ord-head"><h1>{{ u.full_name or u.username }}</h1><span class="mu">{{ u.username }}</span></div>
+
+<form method="post" class="box wide adm-card" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="adm-form">
+    <label>Логин<input type="text" name="username" value="{{ u.username }}" maxlength="64" required></label>
+    <label>ФИО<input type="text" name="full_name" value="{{ u.full_name }}" maxlength="128"></label>
+    <label>Должность<input type="text" name="position" value="{{ u.position }}" maxlength="128" placeholder="необязательно"></label>
+    {% include "_org_fields.html" %}
+    <label>Личный e-mail <span class="mu">письма лично (ITP, задания)</span><input type="text" name="contact_email" value="{{ contact.email if contact else '' }}" maxlength="200" placeholder="необязательно"></label>
+    <label>Telegram <span class="mu">chat id — сотрудник пишет боту /start</span><input type="text" name="contact_tg" value="{{ contact.telegram if contact else '' }}" maxlength="100" placeholder="необязательно"></label>
+    <label>Новый пароль <span class="mu">пусто — не менять · от {{ min_password }} символов</span>{{ password_field("up", min_length=min_password) }}</label>
+  </div>
+
+  <h2 class="adm-h">Закладки</h2>
+  <div class="adm-radio">
+    {% set base_t = 'как у подгруппы «' ~ u.subgroup.name ~ '»' if u.subgroup_modules is not none else ('как у роли «' ~ u.role_name ~ '»' if u.dept_role_code else 'как у отдела') %}
+    <label class="chk"><input type="radio" name="custom" value="0"{% if u.bookmarks_mode == 'base' %} checked{% endif %}>
+      {{ base_t }} <span class="mu">({{ dept_modules|length }})</span></label>
+    <label class="chk" title="Всё, что {{ base_t }}, плюс модули, отмеченные ниже лично для этого сотрудника"><input type="radio" name="custom" value="2"{% if u.bookmarks_mode == 'extra' %} checked{% endif %}>
+      индивидуальные — {{ base_t }} + отмеченные</label>
+    <label class="chk"><input type="radio" name="custom" value="1"{% if u.bookmarks_mode == 'own' %} checked{% endif %}> свои — только отмеченные</label>
+  </div>
+  <details class="help-d"><summary>Закладки и права на изменение — в чём разница</summary><p class="mu sm" >Индивидуальные и свои закладки только открывают модули. Менять данные в модуле человек может, если это
+    разрешено его отделу или роли («Шаблоны модулей»).</p></details>
+  <div class="pick-list adm-mods-pick" id="mods-pick">
+    {% for m in modules %}<label class="chk"><input type="checkbox" name="modules" value="{{ m.id }}"{% if m.id in own %} checked{% endif %}>
+      {{ m.t }}{% if m.id in dept_modules %} <span class="xc">уже есть</span>{% endif %}</label>{% endfor %}
+  </div>
+  <script>
+  (function () {  /* «как у отдела» — список модулей не нужен: тихий */
+    var pick = document.getElementById("mods-pick");
+    function apply() { var v = document.querySelector("input[name=custom]:checked").value; pick.classList.toggle("mu", v === "0"); }
+    document.querySelectorAll("input[name=custom]").forEach(function (r) { r.addEventListener("change", apply); }); apply();
+  })();
+  </script>
+  <h2 class="adm-h">Скрытые модули</h2>{# 24.11.2026: скрыть модуль лично этому сотруднику — отдел не меняется #}
+  <input type="hidden" name="hidden_present" value="1">
+  <details class="help-d"{% if hidden %} open{% endif %}><summary>Скрыть лично {% if hidden %}<span class="xc">скрыто: {{ hidden|length }}</span>{% endif %}</summary>
+    <p class="mu sm">Отмеченные модули этот сотрудник не видит, даже если они есть у отдела. Остальным сотрудникам отдела ничего не меняется.</p>
+    <div class="pick-list">{% for m in modules %}<label class="chk"><input type="checkbox" name="hidden" value="{{ m.id }}"{% if m.id in hidden %} checked{% endif %}> {{ m.t }}</label>{% endfor %}</div>
+  </details>
+  {# 25.11.2026: «только смотреть» — модуль виден, но изменять в нём сотрудник не может (отдел не меняется) #}
+  <details class="help-d"{% if readonly %} open{% endif %}><summary>Только смотреть {% if readonly %}<span class="xc">модулей: {{ readonly|length }}</span>{% endif %}</summary>
+    <p class="mu sm">В отмеченных модулях сотрудник только смотрит, даже если отделу разрешено изменять.</p>
+    <div class="pick-list">{% for m in modules %}<label class="chk"><input type="checkbox" name="readonly" value="{{ m.id }}"{% if m.id in readonly %} checked{% endif %}> {{ m.t }}</label>{% endfor %}</div>
+  </details>
+  <h2 class="adm-h">Обязанности</h2>{# 24.11.2026: направления ОТК, право планирования, сварочный контролёр #}
+  <input type="hidden" name="duties_present" value="1">
+  <div class="pick-list">
+    <label class="chk" title="Ставит плановые даты проверок ОТК по изделиям и заказам, где он в команде (руководители КО и ТО — по любым)">
+      <input type="checkbox" name="duties" value="plan"{% if 'plan' in duties %} checked{% endif %}> может ставить плановые даты</label>
+    <label class="chk" title="Сварочный отдел: контроль сборки под сварку и осмотр шва в производственном контроле (по WPS)">
+      <input type="checkbox" name="duties" value="weld_ctrl"{% if 'weld_ctrl' in duties %} checked{% endif %}> сварочный контролёр</label>
+    <label class="chk" title="Инспектор качества: проверяет номера плавок по traceability (закладка «Плавки», отметка «Плавки проверены»)">
+      <input type="checkbox" name="duties" value="heat_insp"{% if 'heat_insp' in duties %} checked{% endif %}> инспектор качества (плавки)</label>
+    <label class="chk" title="Видит все модули и администрирование и может менять всё — давать только доверенному человеку">
+      <input type="checkbox" name="duties" value="super"{% if 'super' in duties %} checked{% endif %}> <b>суперпользователь</b></label>
+  </div>
+  {% if u.role == 'qc' %}
+  <p class="mu sm" style="margin:6px 0 2px">Направления специалиста ОТК (журнал QSP — «Мои проверки»; можно несколько):</p>
+  <div class="pick-list">
+    {% for code, name in qc_kinds %}<label class="chk"><input type="checkbox" name="duties" value="qc:{{ code }}"{% if ('qc:' ~ code) in duties %} checked{% endif %}> {{ name }}</label>{% endfor %}
+  </div>{% endif %}
+  <div class="adm-form-act"><button class="btn">Сохранить</button><a class="lc-undo" href="{{ url_for('admin.users') }}">отмена</a></div>
+</form>
+{{ password_script() }}
+{% endblock %}

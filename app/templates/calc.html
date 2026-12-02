@@ -1,0 +1,252 @@
+{% extends "layout.html" %}
+{# «Калькулятор технолога» (27.11.2026, app/calc.py): выбрать фигуру → размеры → картинка развёртки, результаты, DXF.
+   Одна задача — одна фигура: слева ввод, справа результат (как лист Excel у Гаврилова). #}
+{% block title %}Калькулятор технолога · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Калькулятор технолога</h1>
+  <span class="mu">развёртки по формулам С. Гаврилова · картинка и DXF для лазера / плазмы</span></div>
+<div class="seg small" style="margin:0 0 12px">{% for k, v in shapes.items() %}
+  <a class="fl{{ ' on' if k == shape }}" href="{{ url_for('calc.shape_page', shape=k) }}">{{ v.t }}</a>{% endfor %}
+  <a class="fl{{ ' on' if shape == 'dxf' }}" href="{{ url_for('calc.dxf_check') }}">Проверка DXF</a>
+  <a class="fl{{ ' on' if shape == 'price' }}" href="{{ url_for('calc.price_page') }}">Цена деталей</a>
+  <a class="fl{{ ' on' if shape == 'nest' }}" href="{{ url_for('calc.nest') }}">Раскладка</a>
+  <a class="fl{{ ' on' if shape == 'catalog' }}" href="{{ url_for('calc.catalog') }}">Каталог фигур</a></div>
+
+{% if shape == 'nest' %}
+<section class="ocard">
+  <div class="ocard-top"><div class="ocard-name"><b>Раскладка</b></div>
+    <span class="mu sm">листы — по контуру деталей из DXF (ironnest, открытая библиотека); трубы / прутки — раскрой хлыстов</span></div>
+  <div class="seg small" style="margin:6px 0">
+    <a class="fl{{ ' on' if mode == 'sheet' }}" href="{{ url_for('calc.nest', m='sheet') }}">Листы</a>
+    <a class="fl{{ ' on' if mode == 'bar' }}" href="{{ url_for('calc.nest', m='bar') }}">Трубы / прутки / профиль</a></div>
+  {% if mode == 'sheet' %}
+  <form method="post" action="{{ url_for('calc.nest', m='sheet') }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="calc-par">
+      <label>Лист, мм <select name="size">{% for k in sheet_sizes %}<option{{ ' selected' if f.get('size') == k }}>{{ k }}</option>{% endfor %}<option value="custom"{{ ' selected' if f.get('size') == 'custom' }}>свой размер</option></select></label>
+      <label>Свой: длина <input name="sw" value="{{ f.get('sw', '') }}" size="5" inputmode="decimal"></label>
+      <label>Свой: ширина <input name="sh" value="{{ f.get('sh', '') }}" size="5" inputmode="decimal"></label>
+      <label>Зазор, мм <input name="gap" value="{{ f.get('gap', '10') }}" size="4" inputmode="decimal"></label>
+      <label>Повороты <select name="rot"><option value="4">0/90/180/270°</option><option value="2"{{ ' selected' if f.get('rot') == '2' }}>0/180° (волокно)</option><option value="0"{{ ' selected' if f.get('rot') == '0' }}>без поворота</option></select></label>
+      <label>Качество <select name="precise"><option value="">быстро (1–5 с)</option><option value="1"{{ ' selected' if f.get('precise') == '1' }}>точнее (дольше)</option></select></label>
+    </div>
+    <p><label class="btn">⇪ DXF / ZIP деталей — разложить<input type="file" name="file" accept=".dxf,.zip" multiple hidden onchange="this.form.submit()"></label>
+      <span class="mu sm">количество — из имени файла («_4шт», «x3»); деталь берётся по внешнему контуру</span></p>
+  </form>
+  {% else %}
+  <form method="post" action="{{ url_for('calc.nest', m='bar') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="calc-par">
+      <label>Хлыст, мм <select name="stock">{% for b in bars_std %}<option{{ ' selected' if f.get('stock') == b|string }}>{{ b }}</option>{% endfor %}</select></label>
+      <label>или свой, мм <input name="stock_custom" value="{{ f.get('stock_custom', '') }}" size="5" inputmode="decimal"></label>
+      <label>Рез (пила / лазер), мм <input name="kerf" value="{{ f.get('kerf', '3') }}" size="4" inputmode="decimal"></label>
+      <label>Обрезка торца, мм <input name="trim" value="{{ f.get('trim', '0') }}" size="4" inputmode="decimal"></label>
+      <label>Из части проекта (ТЛ, П) <select name="project"><option value="">— список ниже —</option>{% for p in projects %}<option value="{{ p.id }}"{{ ' selected' if f.get('project') == p.id|string }}>{{ p.number }}</option>{% endfor %}</select></label>
+    </div>
+    <label class="sm">Длины: «длина количество метка» на строку, напр. «1102 4 поз.85», «475x10»<br>
+      <textarea name="lines" rows="5" cols="50">{{ f.get('lines', '') }}</textarea></label>
+    <p><button class="btn">Рассчитать раскрой</button></p>
+  </form>
+  {% endif %}
+</section>
+{% if res %}
+  {% if res.error %}<section class="ocard st-late"><div class="ocard-top"><div class="ocard-name"><b>{{ res.error }}</b></div></div></section>
+  {% else %}
+  <div class="stat-pills">
+    <span class="sp-i"><b>{{ res.n_sheets }}</b> лист(ов) {{ '%g'|format(res.sw) }} × {{ '%g'|format(res.sh) }}</span>
+    <span class="sp-i"><b>{{ '%.1f'|format(res.use) }}%</b> использование (среднее)</span>
+    <span class="sp-i"><b>{{ '%.2f'|format(res.parts_area) }}</b> м² деталей</span>
+    {% if res.unplaced %}<span class="sp-i"><b>{{ res.unplaced|length }}</b> не поместилось</span>{% endif %}
+    <a class="btn sec" href="{{ url_for('calc.nest_dxf', token=token) }}">⬇ DXF раскладки</a>
+  </div>
+  {% if res.unplaced %}<p class="sm"><b>Не поместилось:</b> {{ res.unplaced|join(', ') }} — деталь больше листа?</p>{% endif %}
+  {% if bad %}<p class="sm mu">Без замкнутого контура (не разложены): {{ bad|join('; ') }}</p>{% endif %}
+  <p class="sm mu">Номера на листах: {% for n in legend %}<b>{{ loop.index }}</b> — {{ n }}{{ '; ' if not loop.last }}{% endfor %}</p>
+  {% for s_ in res.sheets %}
+  <section class="ocard"><div class="ocard-top"><div class="ocard-name"><b>Лист {{ loop.index }}</b></div>
+    <span class="mu sm">{{ s_.n }} дет. · использование {{ '%.1f'|format(s_.use) }}%</span></div>
+    <div class="calc-pic">{{ svgs[loop.index0]|safe }}</div></section>
+  {% endfor %}
+  {% endif %}
+{% endif %}
+{% if groups is not none %}
+  {% if not groups %}<div class="tw"><div class="empty">Нет длин: введите список или выберите часть проекта с позициями ТЛ / П (заготовка L=…).</div></div>{% endif %}
+  {% for mat, L in groups %}
+  <section class="ocard"><div class="ocard-top"><div class="ocard-name"><b>{{ mat }}</b></div>
+    <span class="mu sm">{{ L.n_bars }} хлыст(ов) × {{ '%g'|format(L.stock) }} мм · нужно {{ '%.1f'|format(L.need_m) }} м · в детали {{ '%.1f'|format(L.net_m) }} м · использование {{ '%.1f'|format(L.use) }}%</span></div>
+    {% if L.too_long %}<p class="sm"><b>Длиннее хлыста:</b> {% for ln, lab in L.too_long %}{{ '%g'|format(ln) }} {{ lab }}{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
+    <table class="lz sheet"><tbody>{% for b in L.bars %}<tr><td class="mu">{{ loop.index }}</td>
+      <td style="width:60%">{{ bar_svg(b, L.stock)|safe }}</td>
+      <td class="sm">{{ cuts_text(b) }}</td>
+      <td class="sm">остаток <b>{{ '%g'|format(b.rest|round(0)) }}</b></td></tr>{% endfor %}</tbody></table>
+  </section>
+  {% endfor %}
+{% endif %}
+{% elif shape == 'catalog' %}
+<section class="ocard">
+  <div class="ocard-top"><div class="ocard-name"><b>Каталог фигур</b></div>
+    <span class="mu sm">что уже считает калькулятор и что можно добавить · список по библиотекам Asper (файлы не копируются)</span></div>
+  <div class="seg small" style="margin:6px 0">
+    <a class="fl{{ ' on' if not lib }}" href="{{ url_for('calc.catalog', f=f) }}">Все</a>
+    {% for k, t in libs.items() %}<a class="fl{{ ' on' if lib == k }}" href="{{ url_for('calc.catalog', lib=k, f=f) }}">{{ t }}</a>{% endfor %}</div>
+  <div class="stat-pills">
+    <a class="sp-i{{ ' on' if not f }}" href="{{ url_for('calc.catalog', lib=lib) }}"><b>{{ counts.all }}</b> всего</a>
+    <a class="sp-i{{ ' on' if f == 'done' }}" href="{{ url_for('calc.catalog', lib=lib, f='done') }}"><b>{{ counts.done }}</b> есть в калькуляторе</a>
+    <a class="sp-i{{ ' on' if f == 'need' }}" href="{{ url_for('calc.catalog', lib=lib, f='need') }}"><b>{{ counts.need }}</b> нужно APL</a>
+  </div>
+</section>
+<div class="tw"><table class="lz sheet">
+  <thead><tr><th>Фигура</th><th>Наименование</th><th>Категория</th><th>Аналог (Asper)</th><th>В калькуляторе</th><th>Нужно APL · примечание</th></tr></thead>
+  <tbody>{% for it in items %}<tr id="s{{ it.id }}">
+    <td class="dxf-c">{% if it.calc_key and pics.get(it.calc_key) %}<details><summary>{{ pics[it.calc_key]|replace('calc-svg', 'dxf-svg')|safe }}</summary><div class="dxf-big">{{ pics[it.calc_key]|replace('calc-svg', 'dxf-svg')|safe }}</div></details>{% endif %}</td>
+    <td><b>{{ it.name }}</b></td><td class="sm">{{ it.category }}</td><td class="mu sm">{{ it.lib }} · {{ it.code }}</td>
+    <td>{% if it.calc_key %}<a class="lnk" href="{{ url_for('calc.shape_page', shape=it.calc_key) }}">✓ {{ shapes[it.calc_key].t }}</a>{% else %}<span class="mu">—</span>{% endif %}</td>
+    <td><form method="post" action="{{ url_for('calc.catalog_edit', item_id=it.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="lib" value="{{ lib }}"><input type="hidden" name="f" value="{{ f }}">
+      <label class="sm"><input type="checkbox" name="need" value="1"{{ ' checked' if it.need }} onchange="this.form.submit()"> нужно</label>
+      <input name="note" value="{{ it.note }}" placeholder="примечание" size="18" onchange="this.form.submit()"></form></td></tr>{% endfor %}</tbody>
+</table></div>
+{% elif shape in ('dxf', 'price') %}{% set pr = shape == 'price' %}
+<section class="ocard">
+  <div class="ocard-top"><div class="ocard-name"><b>{{ 'Цена деталей' if pr else 'Проверка DXF' }}</b></div>
+    <span class="mu sm">{{ 'цена по длине реза, пробивкам и весу · Excel для заказчика' if pr else 'картинка, габарит, длина реза, пробивки, площадь, вес' }}</span></div>
+  <form method="post" action="{{ url_for('calc.price_page' if pr else 'calc.dxf_check') }}" enctype="multipart/form-data" class="inl">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="btn">⇪ Загрузить DXF / ZIP<input type="file" name="file" accept=".dxf,.zip" multiple hidden onchange="this.form.submit()"></label>
+  </form>
+  {% if skipped %}<p class="sm mu">Пропущено: {{ skipped|join('; ') }}</p>{% endif %}
+  <form method="post" id="pf" {% if token %}action="{{ url_for('calc.price_xlsx', token=token) }}"{% endif %}>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="calc-par">
+      {% if pr %}<label>Способ расчёта <select id="pmeth" name="method"><option value="time">по времени станка (Excel)</option><option value="cyp">как CypNest: €/пробивку + €/м</option></select></label>
+      <label>Станок <select id="pm" name="pm">{% for k in price.machines %}<option>{{ k }}</option>{% endfor %}</select></label>{% endif %}
+      <label>Материал <select id="pmat" name="pmat">{% for k in materials %}<option>{{ k }}</option>{% endfor %}</select></label>
+      <label>Толщина, мм <select id="cs" name="s"><option value="">—</option>{% for t in thicknesses %}<option value="{{ t }}">{{ '%g'|format(t) }}</option>{% endfor %}</select></label>
+      <label>Плотность, кг/дм³ <input id="cd" name="dens" inputmode="decimal" size="4" title="справочно по материалу (EN 10088-1); можно поправить"></label>
+      {% if pr %}
+      <label>Цена металла, €/кг <input id="pkg" name="pkg" inputmode="decimal" size="4"></label>
+      <label>Ставка станка, €/ч <input id="prate" name="prate" inputmode="decimal" size="4"></label>
+      <label>Скорость, мм/мин <input id="pv" name="pv" inputmode="decimal" size="5"></label>
+      <label>Пробивка, с <input id="ppt" name="ppt" inputmode="decimal" size="4"></label>
+      <label class="m-cyp">€ за пробивку <input id="pcp" name="pcp" value="{{ price.cyp_pierce }}" inputmode="decimal" size="4"></label>
+      <label class="m-cyp">€ за метр реза <input id="pcm" name="pcm" value="{{ price.cyp_m }}" inputmode="decimal" size="4"></label>
+      <label>Отход, % <input id="pw" name="pw" value="{{ price.waste }}" inputmode="decimal" size="3"></label>
+      <label>Лом, €/кг <input id="psc" name="psc" value="{{ price.scrap }}" inputmode="decimal" size="4"></label>
+      <label>Доп. работы, €/шт <input id="pex" name="pex" value="{{ price.extra }}" inputmode="decimal" size="4"></label>
+      <label>Наценка, % <input id="pmu" name="pmu" value="{{ price.markup }}" inputmode="decimal" size="3"></label>
+      <label>Мин. цена, € <input id="pmin" name="pmin" value="{{ price.min }}" inputmode="decimal" size="4"></label>
+      <label>НДС, % <input id="pvat" name="pvat" value="{{ price.vat }}" inputmode="decimal" size="3"></label>
+      {% endif %}
+    </div>
+    {% if pr %}<p class="mu sm">Скорость и пробивка подставляются по станку и толщине (таблица из Excel цены резки —
+      заменить данными станков APL); цена металла — примерная. Любое поле можно поправить — цена пересчитывается сразу.</p>{% endif %}
+{% if rows %}
+<div class="tw"><table class="lz sheet" id="dxft">
+  <thead><tr><th>Деталь</th><th>Файл</th><th>Габарит, мм</th><th>Рез, м</th><th>Пробивок</th><th>Площадь, м²</th>
+    <th>Кол-во</th><th>Вес 1 шт, кг</th>{% if pr %}<th>Время 1 шт, мин</th><th>Цена 1 шт, €</th><th>Сумма, €</th>{% else %}<th>Вес всего, кг</th>{% endif %}</tr></thead>
+  <tbody>{% for r in rows %}<tr data-area="{{ r.area or 0 }}" data-cut="{{ r.cut_len or 0 }}" data-p="{{ r.pierces or 0 }}">
+    <td class="dxf-c">{% if r.svg %}<details><summary title="нажмите, чтобы увеличить">{{ r.svg|safe }}</summary><div class="dxf-big">{{ r.svg|safe }}</div></details>{% endif %}</td>
+    <td class="sm">{{ r.name }}{% if r.error %}<br><b>{{ r.error }}</b>{% elif r.area is none %}<br><span class="mu">контур не замкнут — площадь не найдена</span>{% endif %}</td>
+    <td>{% if r.bbox_w %}{{ '%.1f'|format(r.bbox_w) }} × {{ '%.1f'|format(r.bbox_h) }}{% endif %}</td>
+    <td>{% if r.cut_len %}{{ '%.2f'|format(r.cut_len / 1000) }}{% endif %}</td>
+    <td>{{ r.pierces or '' }}</td>
+    <td>{% if r.area %}{{ '%.4f'|format(r.area / 1e6) }}{% endif %}</td>
+    <td><input class="cq" name="q{{ loop.index0 }}" value="{{ r.qty }}" inputmode="numeric" size="3"></td>
+    <td class="w1"></td>{% if pr %}<td class="t1"></td><td class="p1"></td>{% endif %}<td class="pt"></td></tr>{% endfor %}</tbody>
+  <tfoot><tr><th colspan="3">Итого: <span id="tn"></span> шт</th><th id="tc"></th><th id="tp"></th><th id="ta"></th><th></th>
+    {% if pr %}<th id="tw"></th><th id="tt"></th><th>без НДС</th><th id="tsum"></th></tr>
+    <tr><th colspan="10" style="text-align:right">с НДС</th><th id="tvat"></th>{% else %}<th></th><th id="tw"></th>{% endif %}</tr></tfoot>
+</table></div>
+{% if pr %}<p><button class="btn">⬇ Excel для заказчика</button>
+  <button class="btn sec" name="internal" value="1">⬇ Excel с расчётом (внутренний)</button>
+  <span class="mu sm">лист «Предложение» (ET/RU): деталь, материал, толщина, кол-во, цена, сумма, НДС — формулами</span></p>{% endif %}
+<p class="mu sm">Вес = площадь (внешний контур минус отверстия) × толщина × плотность.{% if pr %} Материал = вес × (1 + отход) × €/кг −
+  вес × отход × лом. Время = рез / скорость + пробивки × время пробивки. Цена = MAX(мин. цена; (материал + время × ставка +
+  доп. работы) × (1 + наценка)).{% endif %} Количество из имени файла («_4шт», «x3») можно поправить.</p>
+{% endif %}
+  </form>
+</section>
+<script>
+(function () {
+  const P = {{ price|tojson }}, PR = {{ 'true' if pr else 'false' }};
+  const $ = id => document.getElementById(id), num = v => parseFloat(String(v).replace(',', '.')) || 0;
+  function look(force) {
+    if (!PR) return;
+    const m = P.machines[$('pm').value], s = num($('cs').value);
+    if (force || !$('prate').value) $('prate').value = m.rate;
+    if (!s) return;
+    const row = m.table.find(r => r[0] >= s) || m.table[m.table.length - 1];
+    $('pv').value = row[1]; $('ppt').value = row[2];
+  }
+  function mat() { const v = P.materials[$('pmat').value]; $('cd').value = v[0]; if (PR) $('pkg').value = v[1]; }
+  const g = id => $(id) ? num($(id).value) : 0;
+  function calc() {
+    if (!$('dxft')) return;
+    const s = g('cs'), d = g('cd'), kg = g('pkg'), rate = g('prate'), v = g('pv'), pt = g('ppt'), w = g('pw') / 100,
+      sc = g('psc'), ex = g('pex'), mu = g('pmu') / 100, mn = g('pmin'), vat = g('pvat') / 100;
+    let n = 0, c = 0, p = 0, a = 0, wt = 0, tt = 0, sum = 0;
+    const cyp = PR && $('pmeth').value === 'cyp';
+    if (PR) document.querySelectorAll('.m-cyp').forEach(el => { el.style.display = cyp ? '' : 'none'; });
+    if (PR) ['prate', 'pv', 'ppt'].forEach(id => { $(id).closest('label').style.display = cyp ? 'none' : ''; });
+    document.querySelectorAll('#dxft tbody tr').forEach(tr => {
+      const q = num(tr.querySelector('.cq').value), ar = num(tr.dataset.area), cut = num(tr.dataset.cut), pr = num(tr.dataset.p);
+      const m1 = ar * s * d / 1e6, ok = s && ar;
+      tr.querySelector('.w1').textContent = ok ? m1.toFixed(2) : '';
+      if (PR) {
+        const t1 = (v ? cut / v : 0) + pr * pt / 60, matc = m1 * (1 + w) * kg - m1 * w * sc;
+        const cutc = cyp ? pr * g('pcp') + cut / 1000 * g('pcm') : t1 / 60 * rate;
+        const price = Math.max(mn, (matc + cutc + ex) * (1 + mu));
+        tr.querySelector('.t1').textContent = cut ? t1.toFixed(2) : '';
+        tr.querySelector('.p1').textContent = ok ? price.toFixed(2) : '';
+        tr.querySelector('.pt').textContent = ok ? (price * q).toFixed(2) : '';
+        tt += t1 * q; if (ok) sum += price * q;
+      } else tr.querySelector('.pt').textContent = ok ? (m1 * q).toFixed(2) : '';
+      n += q; c += cut * q; p += pr * q; a += ar * q; wt += m1 * q;
+    });
+    $('tn').textContent = n; $('tc').textContent = (c / 1000).toFixed(2); $('tp').textContent = p;
+    $('ta').textContent = (a / 1e6).toFixed(3); $('tw').textContent = s ? wt.toFixed(1) : 'выберите толщину';
+    if (PR) { $('tt').textContent = tt.toFixed(1); $('tsum').textContent = sum.toFixed(2); $('tvat').textContent = (sum * (1 + vat)).toFixed(2); }
+  }
+  mat(); look(true);
+  if (PR) $('pm').addEventListener('change', () => { look(true); calc(); });
+  if (PR) $('pmeth').addEventListener('change', calc);
+  $('pmat').addEventListener('change', () => { mat(); calc(); });
+  $('cs').addEventListener('change', () => { look(false); calc(); });
+  document.querySelectorAll('#pf input').forEach(el => el.addEventListener('input', calc));
+  calc();
+})();
+</script>
+{% elif not shape %}
+{% for k, v in shapes.items() %}
+<section class="ocard"><div class="ocard-top"><div class="ocard-name">
+  <a href="{{ url_for('calc.shape_page', shape=k) }}"><b>{{ v.t }}</b></a></div>
+  <span class="mu sm">{{ v.src }}</span></div></section>
+{% endfor %}
+{% else %}
+<section class="ocard{{ ' st-late' if err }}">
+  <div class="ocard-top"><div class="ocard-name"><b>{{ sh.t }}</b></div><span class="mu sm">{{ sh.src }}</span></div>
+  <div class="calc-grid">
+    <form method="get" action="{{ url_for('calc.shape_page', shape=shape) }}" class="calc-in">
+      <table class="lz sheet"><thead><tr><th>Исходные данные</th><th>мм / шт</th></tr></thead><tbody>
+      {% for key, label, default in sh.par %}<tr><td>{{ label }}</td>
+        <td><input name="{{ key }}" value="{{ '%g'|format(vals.get(key, default)) }}" inputmode="decimal" size="8"></td></tr>{% endfor %}
+      </tbody></table>
+      <p><button class="btn">Рассчитать</button>
+      {% if res %}<a class="btn sec" href="{{ url_for('calc.shape_dxf', shape=shape, **vals) }}">⬇ DXF</a>{% endif %}</p>
+      {% if err %}<p class="sm"><b>Ошибка:</b> {{ err }}</p>{% endif %}
+    </form>
+    {% if res %}
+    <div class="calc-out">
+      <div class="calc-pic">{{ pic|safe }}</div>
+      <table class="lz sheet"><thead><tr><th>Результат</th><th>Значение</th><th></th></tr></thead><tbody>
+      {% for label, value, unit in res.rows %}<tr><td>{{ label }}</td><td><b>{{ value }}</b></td><td class="mu">{{ unit }}</td></tr>{% endfor %}
+      </tbody></table>
+      <p class="mu sm">Сплошная линия — контур реза (слой CUT в DXF), пунктир — линии разметки / гиба (слой MARK).
+        Толщина s: развёртка по среднему слою листа; s = 0 — тонкий лист или разметка по готовой трубе.</p>
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

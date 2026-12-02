@@ -1,0 +1,30 @@
+{% extends "layout.html" %}
+{# «Отгрузка» (склад, мастер; руководство, РП, маркетинг — просмотр). Карточка части проекта: № / изделие / заказчик,
+   плановая дата отгрузки с отсчётом («через N дн.» / «просрочено»); три шага: «Все работы выполнены» → «Упаковано» →
+   «Отгружено» (дата, № накладной / CMR). Сделанный шаг — зелёный с датой, текущий — кнопка. Фильтры: к отгрузке /
+   скоро (≤ 5 дн.) / отгружено. Пояснения — docs/11_manual («Отгрузка»). #}
+{% block title %}Отгрузка · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% set soon_rows = rows|selectattr('plan')|list if view == 'todo' else [] %}
+{% set n_soon = namespace(v=0) %}{% for r in soon_rows %}{% if (r.plan - today).days <= photo_days %}{% set n_soon.v = n_soon.v + 1 %}{% endif %}{% endfor %}
+{% set only_soon = request.args.get('soon') == '1' and view == 'todo' %}
+{% if itp %}<div class="crumb"><a href="{{ url_for('itp.index') }}">Управление заказами</a> › <a href="{{ url_for('itp.view', itp_id=itp.id) }}">{{ itp.number }}</a> › Отгрузка</div>{% endif %}
+<div class="ord-head"><h1>Отгрузка{{ ' заказа ' ~ itp.number if itp }}</h1><span class="mu">упаковка и отгрузка частей проектов</span></div>
+<div class="stat-pills">
+  <a class="sp-i{{ ' on' if view == 'todo' and not only_soon }}" href="{{ url_for('ship.index') }}"><b>{{ n_todo }}</b> к отгрузке</a>
+  <a class="sp-i{{ ' on' if only_soon }}{{ ' hot' if n_soon.v }}" href="{{ url_for('ship.index', soon=1) }}"><b>{{ n_soon.v }}</b> скоро — {{ photo_days }} дн. и меньше</a>
+  <a class="sp-i{{ ' on' if view == 'done' }}" href="{{ url_for('ship.index', v='done') }}"><b>{{ n_done }}</b> отгружено</a>
+</div>
+
+{% for r in rows %}{% set p, sh = r.p, r.sh %}
+{% set left = (r.plan - today).days if r.plan else none %}
+{% if not only_soon or (left is not none and left <= photo_days) %}
+{% include '_ship_card.html' %}
+{% endif %}
+{% else %}
+<div class="tw"><div class="empty">{{ 'Нет частей проектов к отгрузке.' if view == 'todo' else 'Отгрузок пока нет.' }}</div></div>
+{% endfor %}
+<details class="help-d"><summary>Откуда плановая дата и когда ОТК получает письмо</summary><p class="mu sm" >Плановая дата отгрузки — из «Плановых дат» (её ставят руководитель проекта и маркетинг). За {{ photo_days }} дней до неё
+  ОТК получает письмо — сделать фотографии изделия. Отметка «Отгружено» — факт этапа «Отгрузка» в «Плановых датах».</p></details>
+{% endblock %}

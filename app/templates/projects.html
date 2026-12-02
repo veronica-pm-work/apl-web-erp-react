@@ -1,0 +1,76 @@
+{% extends "layout.html" %}
+{% from "_ui.html" import state_chip %}
+{% from "_cards.html" import progress, search_bar, search_script %}
+{% block title %}Загрузка проекта TRL · APL Production{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Загрузка проекта TRL</h1><span class="mu">маршрутные карты (Excel) и Traceability List (PDF)</span></div>
+
+{% if current_user.role in ('technologist', 'techhead') %}
+<form method="post" action="{{ url_for('main.import_upload') }}" enctype="multipart/form-data" class="dropzone" id="dz">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label for="file">
+    <b>📄 Выберите файл проекта</b>
+    <span>Excel «Маршрут по компонентам» / «Маршрут по операциям» / «Контроль производства» или PDF «Traceability List»</span>
+    <span class="mu">Сначала покажется предпросмотр — в базу ничего не запишется без подтверждения. Повторная загрузка
+      дополняет проект и не сбрасывает выполненные работы.</span>
+  </label>
+  <input type="file" id="file" name="file" accept=".xlsx,.pdf" required onchange="this.form.submit()">
+</form>
+{% endif %}
+
+<div class="ord-bar">
+  <div class="seg">
+    <a class="fl{% if not show_done %} on{% endif %}" href="{{ url_for('main.projects') }}">В работе</a>
+    <a class="fl{% if show_done %} on{% endif %}" href="{{ url_for('main.projects', done=1) }}">Завершённые ({{ done_count }})</a>
+  </div>
+  {% if cards %}<input type="search" class="ofind" placeholder="Найти: номер, изделие, заказчик" aria-label="Найти проект">{% endif %}
+</div>
+
+{% for r in cards %}{% set p = r.project %}
+<section class="ocard" data-s="{{ (p.number ~ ' ' ~ (r.products|map(attribute='name')|join(' ')) ~ ' ' ~ (r.pr.partner if r.pr else ''))|lower }}">
+  <div class="ocard-top">
+    <div class="ocard-name">
+      <a href="{{ url_for('main.project', project_id=p.id) }}"><b>{{ p.number }}</b></a>
+      <span class="oname">{% for x in r.products %}{{ x.name or x.code }}{{ ', ' if not loop.last }}{% else %}<span class="mu">без изделия</span>{% endfor %}</span>
+      <span class="mu">{{ r.pr.partner if r.pr else '' }}</span>
+      {{ state_chip(r.st) }}
+      {% if p.has_notification_errors %}<span class="chip s-l" title="Есть неотправленные уведомления">письмо!</span>{% endif %}
+    </div>
+    {{ progress(r) }}
+  </div>
+  <div class="ocard-body">
+    <div class="ofield"><label>Загружен</label><b>{{ (r.uploaded_at|dt).split(' ')[0] }}</b>{% if r.uploaded_by %}<span class="mu">{{ r.uploaded_by.display_name }}</span>{% endif %}</div>
+    <div class="ofield"><label>Позиций</label><b>{{ r.st.components }}</b></div>
+    <div class="ofield"><label>Деталей ВК</label><b>{{ p.parts|length }}</b></div>
+    {% if current_user.role == 'technologist' %}
+    <div class="ofield" style="margin-left:auto">
+      <a class="btn sec bsm" href="{{ url_for('main.project', project_id=p.id) }}">Открыть</a>
+      <details class="more pmore"><summary class="fl" title="Другие действия">⋯</summary>
+        <div class="more-menu">
+          <form method="post" action="{{ url_for('main.project_delete', project_id=p.id) }}"
+                onsubmit="return confirm('Удалить проект №{{ p.number }} со всеми изделиями, позициями, деталями и файлами? Действие необратимо.')">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn dg">Удалить проект</button>
+          </form>
+        </div>
+      </details>
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% else %}
+<div class="tw"><div class="empty">{% if show_done %}Завершённых проектов нет.{% else %}Проектов в работе нет — выберите файл выше.{% endif %}</div></div>
+{% endfor %}
+{% if cards %}{{ search_script() }}{% endif %}
+
+{% if current_user.role in ('technologist', 'techhead') %}
+<details class="box bfold wide" style="margin-top:12px">
+  <summary><b>Создать проект вручную</b><span class="mu">без файла</span></summary>
+  <form method="post" action="{{ url_for('main.project_new') }}" class="act" style="margin-top:10px">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="text" name="number" placeholder="Номер проекта, напр. 26120/03.1" maxlength="50" required aria-label="Номер нового проекта">
+    <button class="btn sec">+ Новый проект</button>
+  </form>
+</details>
+{% endif %}
+{% endblock %}

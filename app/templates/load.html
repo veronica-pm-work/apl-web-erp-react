@@ -1,0 +1,157 @@
+{% extends "layout.html" %}
+{# «Нормы и загрузка» (координатор, замена — IT; мастер, руководитель сварочного отдела — нормы своего участка).
+   Сверху — итог: загрузка участков в рабочих днях (по нормам и по факту). Ниже — вкладки: «Заполнить сегодня»,
+   «Все коды», «Мощность», «Параметры расчёта»; открывается первая нужная (выбор запоминается в адресе — #вкладка).
+   Модуль даёт оценку загрузки, а не план. Пояснения — docs/11_manual («Нормы и загрузка»). #}
+{% block title %}Нормы и загрузка · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% macro num(v, d=1) %}{{ ('%.' ~ d ~ 'f')|format(v)|replace('.', ',') if v is not none else '—' }}{% endmacro %}
+<div class="ord-head"><h1>Нормы и загрузка</h1><span class="mu">оценка: сколько рабочих дней работы стоит в очереди участков</span></div>
+
+<div class="stat-pills">
+  <span class="sp-i"><b>{{ s.total|qty }}</b> шт в очереди</span>
+  <span class="sp-i" title="Какая доля штук в очереди посчитана (по формулам или нормам)"><b>{{ num(s.cover, 0) }}%</b> очереди посчитано</span>
+  {% if edit_norms %}<span class="sp-i{{ ' hot' if s.todo }}"><b>{{ s.todo|length }}</b> кодов ждут нормы</span>{% endif %}
+</div>
+
+{# ---------- итог: загрузка участков ---------- #}
+<div class="tw">
+<table class="lz sheet ld-t">
+  <thead><tr><th>Участок</th><th class="c">В очереди</th><th>Рабочих дней <span class="mu sm">по нормам</span></th>
+    <th>Рабочих дней <span class="mu sm">по факту, {{ s.fact_days }} дн.</span></th><th class="c">Часов<br><span class="mu sm">по нормам</span></th>
+    <th class="c">Часов в день<br><span class="mu sm">людей × смена</span></th><th class="c">Посчитано</th></tr></thead>
+  <tbody>
+  {% set dl = s.rows|map(attribute='days')|select|list + s.rows|map(attribute='fact_days')|select|list %}{% set mx = dl|max if dl else 0 %}
+  {% for r in s.rows if r.pcs %}
+    <tr>
+      <td><b>{{ r.title }}</b> <span class="mu sm">{{ r.codes|join(', ') }}</span></td>
+      <td class="c">{{ r.pcs|qty }} шт</td>
+      <td>{% if r.days %}<div class="ld-bar"><i style="width:{{ (r.days / mx * 100)|round(0) if mx else 0 }}%"></i></div><b>{{ num(r.days) }}</b>
+        {% elif not r.day %}<span class="mu sm">укажите людей («Мощность»)</span>{% else %}<span class="mu sm">нет данных</span>{% endif %}</td>
+      <td>{% if r.fact_days %}<div class="ld-bar ld-f"><i style="width:{{ (r.fact_days / mx * 100)|round(0) if mx else 0 }}%"></i></div><b>{{ num(r.fact_days) }}</b>
+          <span class="mu sm">· {{ num(r.rate, 0) }} шт/день</span>
+        {% else %}<span class="mu sm">нет отметок</span>{% endif %}</td>
+      <td class="c">{{ num(r.hours) if r.hours else '—' }}</td>
+      <td class="c">{{ num(r.day) if r.day else '—' }} <span class="mu sm">({{ r.people }} × {{ num(r.per, 0) }})</span></td>
+      <td class="c{{ ' ld-low' if r.cover is not none and r.cover < 70 }}">{{ num(r.cover, 0) }}%</td>
+    </tr>
+  {% else %}<tr><td colspan="7"><div class="empty">Очередь пуста — нет запущенных частей проектов с невыполненными работами.</div></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<details class="help-d"><summary>Как считается загрузка (оценка, а не план)</summary><p class="mu sm">Это оценка, а не план. «По нормам» — расчёт по формулам и нормам; «по факту» — очередь / средняя выработка участка
+  по отметкам за {{ s.fact_days }} дней (без норм, уточняется сама). «Посчитано» — доля штук, для которой хватило данных.</p></details>
+
+{# ---------- вкладки ---------- #}
+{% set tabs = ([('today', 'Заполнить сегодня', s.todo|length)] if edit_norms else []) + [('all', 'Все коды', s.n_codes), ('cap', 'Мощность', none), ('params', 'Параметры расчёта', none)] %}
+<nav class="seg ld-tabs" role="tablist" aria-label="Нормы">
+  {% for id, t, n in tabs %}<a class="fl" href="#{{ id }}" role="tab" data-tab="{{ id }}">{{ t }}{% if n is not none %} <span class="ld-tn">{{ n }}</span>{% endif %}</a>{% endfor %}
+</nav>
+
+{% if edit_norms %}
+<section class="box wide ld-pane" id="today" role="tabpanel">
+  {% if s.todo %}
+  <details class="help-d"><summary>Какие нормы заполнить в первую очередь</summary><p class="mu sm">Коды «на шт» и «на кг» без нормы, где больше всего работы. Впишите примерное время — точность придёт со временем;
+    пустые поля можно оставить.</p></details>
+  <form method="post" action="{{ url_for('load.save_norms') }}" class="ld-today">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="today">
+    {% for c in s.todo %}
+    <label class="ld-n"><span><b>{{ c.code }}</b> {{ c.name }}</span><span class="mu sm">{{ c.unit }} · {{ c.pcs|qty }} шт в очереди</span>
+      {% if c.code == 'СК' %}<span class="mu sm ld-note">одна средняя норма на всю сварку; разные виды сварки (MIG/MAG, TIG, ручная) — отдельными нормами позже</span>{% endif %}
+      <span class="ld-iu"><input type="number" name="norm_{{ c.code }}" min="0" step="any" aria-label="{{ c.code }}: норма"> <span class="mu sm">{{ 'мин на 1 кг' if c.basis == 'kg' else 'мин на 1 шт' }}</span></span></label>
+    {% endfor %}
+    <div class="adm-form-act"><button class="btn">Сохранить</button></div>
+  </form>
+  {% else %}<div class="sheet-req">Нормы есть у всех кодов вашего участка в очереди. Уточнить — вкладка «Все коды».</div>{% endif %}
+</section>
+{% endif %}
+
+<section class="box wide ld-pane" id="all" role="tabpanel">
+  <form method="post" action="{{ url_for('load.save_norms') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="all">
+    <table class="lz sheet ld-codes">
+      <thead><tr><th>Код</th><th>Работа</th><th>Участок</th><th class="c">В очереди</th><th>Как считать</th><th class="c">Норма</th><th class="c">Часов</th><th class="c">Посчитано</th></tr></thead>
+      <tbody>{% for c in s.codes %}
+        <tr class="{{ '' if c.edit else 'ld-ro' }}"><td class="nowrap"><b>{{ c.code }}</b></td><td>{{ c.name }}</td><td class="mu">{{ c.unit }}</td><td class="c">{{ c.pcs|qty }}</td>
+          <td>{% if c.edit %}<select name="basis_{{ c.code }}" aria-label="{{ c.code }}: как считать">{% for k, t in bases.items() %}<option value="{{ k }}"{{ ' selected' if k == c.basis }}>{{ t }}</option>{% endfor %}</select>
+            {% else %}<span class="sm">{{ bases[c.basis] }}</span>{% endif %}</td>
+          <td class="c nowrap">{% if c.basis in ('piece', 'kg') or c.norm %}
+            {% if c.edit %}<input type="number" name="norm_{{ c.code }}" min="0" step="any" value="{{ num(c.norm.minutes, 2)|replace(',', '.') if c.norm else '' }}" aria-label="{{ c.code }}: норма" placeholder="{{ 'мин/кг' if c.basis == 'kg' else 'мин/шт' }}">
+              {% if c.norm %}<input type="hidden" name="clear_{{ c.code }}" value="1">{% endif %}
+            {% elif c.norm %}{{ num(c.norm.minutes, 2) }}{% else %}—{% endif %}
+            {% else %}<span class="mu sm">по формуле</span>{% endif %}</td>
+          <td class="c">{{ num(c.hours) if c.hours else '—' }}</td>
+          <td class="c{{ ' ld-low' if c.cover < 70 }}">{{ num(c.cover, 0) }}%</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    {% if edit_norms %}<div class="adm-form-act"><button class="btn">Сохранить</button><span class="mu sm">серые строки — нормы другого участка (только просмотр); очистить поле — убрать норму</span></div>{% endif %}
+  </form>
+</section>
+
+<section class="box wide ld-pane" id="cap" role="tabpanel">
+  <form method="post" action="{{ url_for('load.save_capacity') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <p class="mu sm">Пусто — людей столько, сколько в подгруппе участка (сборка и сварка — в отделе «Производство»), {{ default_hours|int }} часов в смене.</p>
+    <table class="lz sheet ld-cap">
+      <thead><tr><th>Участок</th><th class="c">Людей</th><th class="c">Часов в смене</th><th class="c">Часов в день</th></tr></thead>
+      <tbody>{% for r in s.rows %}
+        <tr><td>{{ r.title }}</td>
+          <td class="c">{% if edit_cap %}<input type="number" name="people_{{ r.id }}" min="0" step="1" value="{{ '' if r.auto_people else r.people }}" placeholder="{{ r.people }}" aria-label="{{ r.title }}: людей">{% else %}{{ r.people }}{% endif %}</td>
+          <td class="c">{% if edit_cap %}<input type="number" name="hours_{{ r.id }}" min="0" step="any" value="{{ '' if r.per == default_hours else num(r.per)|replace(',', '.') }}" placeholder="{{ default_hours|int }}" aria-label="{{ r.title }}: часов в смене">{% else %}{{ num(r.per) }}{% endif %}</td>
+          <td class="c mu">{{ num(r.day, 0) }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    {% if edit_cap %}<div class="adm-form-act"><button class="btn">Сохранить</button></div>{% endif %}
+  </form>
+</section>
+
+<section class="box wide ld-pane" id="params" role="tabpanel">
+  <form method="post" action="{{ url_for('load.save_params') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <p class="mu sm">Ориентиры для расчёта резки и пиления — уточните по паспортам станков. Пустое поле — значение по умолчанию.</p>
+    {% set speed_keys = param_groups[0][1] %}
+    <h3 class="ld-ph">Резка листа — скорость реза по толщине, м/мин</h3>
+    <div class="ld-speed">
+      {% for k in speed_keys %}{% set m = param_meta[k] %}
+      <label class="ld-sp"><span>{{ m[0] }}</span>
+        {% if edit_params %}<input type="number" name="p_{{ k }}" min="0" step="any" value="{{ s.params[k] }}" aria-label="Скорость реза {{ m[0] }}"{% if s.params[k] != m[1] %} class="ld-chg" title="по умолчанию {{ m[1] }}"{% endif %}>
+        {% else %}<b>{{ s.params[k] }}</b>{% endif %}</label>
+      {% endfor %}
+    </div>
+    <div class="ld-pg">
+    {% for title, keys in param_groups[1:] %}
+      <section class="ld-pc"><h3 class="ld-ph">{{ title }}</h3>
+        {% for k in keys %}{% set m = param_meta[k] %}
+        <div class="ld-p">
+          <label for="p-{{ k }}"><b>{{ m[0] }}</b>{% if m[3] %}<span class="mu sm">{{ m[3] }}</span>{% endif %}</label>
+          <span class="ld-iu">{% if edit_params %}<input id="p-{{ k }}" type="number" name="p_{{ k }}" min="0" step="any" value="{{ s.params[k] }}"{% if s.params[k] != m[1] %} class="ld-chg" title="по умолчанию {{ m[1] }}"{% endif %}>{% else %}<b>{{ s.params[k] }}</b>{% endif %}
+            <span class="mu sm">{{ m[2] }}</span></span>
+        </div>
+        {% endfor %}
+      </section>
+    {% endfor %}
+    </div>
+    {% if edit_params %}<div class="adm-form-act"><button class="btn">Сохранить</button><span class="mu sm">жёлтое поле — значение изменено (при наведении — по умолчанию)</span></div>{% endif %}
+  </form>
+  <details class="help-d"><summary>Как считается время резки и пиления</summary>
+    <ul class="mu sm">
+      <li><b>Резка листа:</b> периметр заготовки × коэффициент контура / скорость по толщине + врезки × время врезки × толщина + снять / уложить.</li>
+      <li><b>Пила:</b> площадь среза / скорость пиления + установка.</li>
+      <li><b>Трубный лазер:</b> периметр сечения × резов / скорость по толщине стенки + снять / уложить.</li>
+    </ul></details>
+</section>
+<script>
+(function () {  /* вкладки: открыта одна; выбор — в адресе (#вкладка), после сохранения возвращаемся на ту же */
+  var tabs = document.querySelectorAll(".ld-tabs [data-tab]"), panes = document.querySelectorAll(".ld-pane");
+  function show(id) {
+    if (!document.getElementById(id)) id = tabs[0].dataset.tab;
+    panes.forEach(function (p) { p.hidden = p.id !== id; });
+    tabs.forEach(function (t) { t.classList.toggle("on", t.dataset.tab === id); });
+  }
+  tabs.forEach(function (t) { t.addEventListener("click", function (e) { e.preventDefault(); history.replaceState(null, "", "#" + t.dataset.tab); show(t.dataset.tab); }); });
+  show((location.hash || "").slice(1));
+})();
+</script>
+{% endblock %}

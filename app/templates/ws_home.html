@@ -1,0 +1,261 @@
+{% extends "layout.html" %}
+{# «Рабочее пространство → Главная» (руководитель проекта): календарь месяца (данные проектов + свои задачи),
+   «Сегодня и ближайшее», канбан GTD, список дел. Задачи — app/workspace.py (WsTask). Стиль — docs/DESIGN.md. #}
+{% block title %}Главная · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% set kind_t = {'task': 'задача', 'risk': 'срок мер по риску', 'fact': 'этап выполнен', 'deadline': 'срок изготовления', 'coop': 'приход деталей ВК', 'plan': 'веха (план)', 'ship': 'отгрузка по файлу', 'lead': 'оценка производства', 'otk': 'проверка ОТК', 'itp': 'ITP'} %}
+
+{% macro task_form(t, v) -%}
+<form method="post" action="{{ url_for('ws.task_save', tid=t.id) }}" class="ws-edit">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="v" value="{{ v }}">
+  <input type="hidden" name="m" value="{{ y }}-{{ m }}"><input type="hidden" name="remind_set" value="1">
+  <label class="ws-f wide"><span>Задача</span><input type="text" name="title" value="{{ t.title }}" maxlength="300" required></label>
+  <label class="ws-f"><span>Срок</span><input type="date" name="due" value="{{ t.due.isoformat() if t.due else '' }}"></label>
+  <label class="ws-f"><span>Статус</span><select name="status">{% for k, s in statuses %}<option value="{{ k }}"{{ ' selected' if k == t.status }}>{{ s }}</option>{% endfor %}</select></label>
+  <label class="ws-f"><span>Проект</span><select name="project_id"><option value="">—</option>{% for p in projects %}<option value="{{ p.id }}"{{ ' selected' if t.project_id == p.id }}>{{ p.number }}</option>{% endfor %}</select></label>
+  <label class="ws-f wide"><span>Заметки</span><textarea name="notes" rows="2" maxlength="4000">{{ t.notes or '' }}</textarea></label>
+  <label class="ws-f"><span>Повторять</span><select name="repeat">{% for k, s in repeats %}<option value="{{ k }}"{{ ' selected' if (t.repeat.rule if t.repeat else '') == k }}>{{ s }}</option>{% endfor %}</select></label>
+  <label class="ws-chk"><input type="checkbox" name="priority" value="1"{{ ' checked' if t.priority }}> важная</label>
+  <label class="ws-chk"><input type="checkbox" name="remind" value="1"{{ ' checked' if t.remind }}> напомнить на почту</label>
+  {% if t.mail_error %}<span class="chip s-l" title="{{ t.mail_error }}">письмо не отправлено</span>{% endif %}
+  <div class="ws-edit-act"><button class="btn">Сохранить</button>
+    <button class="lc-undo" name="delete" value="1" onclick="return confirm('Удалить задачу «{{ t.title }}»?')">удалить</button></div>
+</form>
+{%- endmacro %}
+
+{% macro delegate_form(t, v, main=false) -%}{# делегировать: задача — исполнителю, у себя — «Ожидание» #}
+<form method="post" action="{{ url_for('ws.task_delegate', tid=t.id) }}" class="inl">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="v" value="{{ v }}">
+  <select name="user_id" onchange="this.form.submit()" aria-label="Передать задачу «{{ t.title }}»" class="{{ 'ws-dlg' if not main else '' }}" title="Передать (делегировать): задача уйдёт сотруднику, у вас — «Ожидание»">
+    <option value="">{{ 'Передать…' if main else '→' }}</option>
+    {% for u in delegates %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select></form>
+{%- endmacro %}
+
+{% macro due_chip(t) -%}
+{% if t.due %}{% if t.status != 'done' and t.due < today %}<span class="chip s-l">просрочено · {{ t.due.strftime('%d.%m') }}</span>
+{% elif t.due == today %}<span class="chip s-p">сегодня</span>
+{% else %}<span class="chip s-w">{{ t.due.strftime('%d.%m') }}</span>{% endif %}{% endif %}
+{%- endmacro %}
+
+<div class="ord-head"><h1>{{ 'Канбан отдела' if dept else 'Главная' }}</h1><span class="mu">{{ 'задачи отдела, календарь, поручения' if dept else 'календарь, задачи и сроки проектов' }}</span>
+  <div class="ws-gcal">{# дизайн 66: обе кнопки Google Календаря рядом #}
+  <a class="btn sec" href="{{ url_for('ws.calendar_ics') }}" title="Файл календаря .ics: задачи со сроком и даты проектов. Google Календарь → Настройки → Импорт и экспорт → Импорт">⬇ В Google Календарь</a>
+  <form method="post" action="{{ url_for('ws.calendar_import') }}" enctype="multipart/form-data" class="inl">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="btn sec" title="Файл .ics или .zip из Google Календаря (Настройки → Импорт и экспорт → Экспорт): события станут задачами со сроком. Повторная загрузка дублей не создаёт">⬆ Из Google Календаря
+      <input type="file" name="file" accept=".ics,.zip" hidden onchange="this.form.submit()"></label></form></div></div>
+
+<div class="stat-pills">
+  <a class="sp-i{{ ' hot' if counts.late }}" href="{{ url_for(home_ep, v='todo', _anchor='g-late') }}"><b>{{ counts.late }}</b> просрочено</a>
+  <a class="sp-i" href="{{ url_for(home_ep, v='todo', _anchor='g-today') }}"><b>{{ counts.today }}</b> сегодня</a>
+  <a class="sp-i" href="{{ url_for(home_ep, v='todo', _anchor='g-week') }}"><b>{{ counts.week }}</b> на 7 дней</a>
+  <a class="sp-i" href="{{ url_for(home_ep, v='kanban') }}"><b>{{ counts.inbox }}</b> во входящих</a>
+</div>
+
+{# «Поручения моим людям» (24.11.2026): кому что передано, срок, сделано или нет #}
+{% set dlg_open = dlg|rejectattr('t.status', 'equalto', 'done')|list %}
+{% set dlg_done = dlg|selectattr('t.status', 'equalto', 'done')|list %}
+{% macro dlg_table(items) %}<div class="tw"><table class="lz sheet"><thead><tr><th>Задача</th><th>Кому</th><th>Срок</th><th>Состояние</th></tr></thead>
+    <tbody>{% for x in items %}{% set t = x.t %}<tr>
+      <td>{{ t.title }}{% if t.project %} <span class="chip s-i">{{ t.project.number }}</span>{% endif %}</td>
+      <td>{{ x.who.display_name if x.who else '—' }}</td>
+      <td class="nowrap">{% if t.due %}<span class="chip {{ 's-l' if t.status != 'done' and t.due < today else 's-w' }}">{{ t.due.strftime('%d.%m.%Y') }}</span>{% else %}—{% endif %}</td>
+      <td>{% if t.status == 'done' %}<span class="chip s-d">✓ выполнено{{ ' ' ~ (t.done_at|dt)[:10] if t.done_at }}</span>{% else %}<span class="chip s-p">{{ t.status_label }}</span>{% endif %}</td>
+    </tr>{% endfor %}</tbody></table></div>{% endmacro %}
+{# 25.11.2026: выполненные — в свёрнутом «Архиве поручений»; выполненные по заказу в архиве — не показываются совсем #}
+{% if dlg %}<details class="box bfold wide ws-dlgs"{% if dept and dlg_open %} open{% endif %}>
+  <summary><b>Поручения моим людям</b> <span class="mu">в работе: {{ dlg_open|length }}{% if dlg_done %}, в архиве: {{ dlg_done|length }}{% endif %}</span></summary>
+  {% if dlg_open %}{{ dlg_table(dlg_open) }}{% else %}<div class="jr-in mu sm">Поручений в работе нет.</div>{% endif %}
+  {% if dlg_done %}<details class="jr"><summary><b>Архив поручений</b> <span class="mu sm">выполнено: {{ dlg_done|length }}</span></summary>{{ dlg_table(dlg_done) }}</details>{% endif %}
+</details>{% endif %}
+{% if lights %}{% set light_t = {'red': 'красный', 'yellow': 'жёлтый', 'green': 'зелёный'} %}
+<div class="lt-strip">
+  <span class="pl-lab">Светофор проектов</span>
+  {% for L in lights %}<a class="lt-p {{ L.c }}" href="{{ url_for('main.project', project_id=L.p.id) }}" data-tip="{{ light_t[L.c]|capitalize }}{{ ': ' ~ L.why|join('; ') if L.why else ': всё по плану' }}"><span class="lt {{ L.c }}"></span><b>{{ L.p.number }}</b><span class="mu sm">{{ L.pr.partner }}</span></a>{% endfor %}
+</div>
+{% endif %}
+
+{# быстрое добавление — всегда под рукой #}
+<form method="post" action="{{ url_for('ws.task_add') }}" class="ws-quick" id="ws-quick">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="v" value="{{ view }}">
+  <input type="hidden" name="m" value="{{ y }}-{{ m }}"><input type="hidden" name="remind_set" value="1"><input type="hidden" name="remind" value="1">
+  <input type="text" name="title" maxlength="300" placeholder="Новая задача: что сделать…" aria-label="Новая задача" required>
+  <input type="date" name="due" value="{{ new_due }}" aria-label="Срок">
+  <select name="project_id" aria-label="Проект"><option value="">без проекта</option>{% for p in projects %}<option value="{{ p.id }}">{{ p.number }}</option>{% endfor %}</select>
+  <select name="status" aria-label="Колонка">{% for k, s in statuses if k != 'done' %}<option value="{{ k }}">{{ s }}</option>{% endfor %}</select>
+  <label class="ws-chk" title="Важная — в матрице «Срочно / важно» попадает в верхний ряд"><input type="checkbox" name="priority" value="1"> важная</label>
+  <button class="btn">Добавить</button>
+</form>
+
+<nav class="seg ws-tabs" aria-label="Вид">
+  {% for k, t in (('cal', 'Календарь'), ('kanban', 'Канбан'), ('matrix', 'Срочно / важно'), ('todo', 'Список дел')) %}<a class="fl{{ ' on' if view == k }}" href="{{ url_for(home_ep, v=k, m=y ~ '-' ~ m) }}">{{ t }}</a>{% endfor %}
+</nav>
+
+{# ============================================================ календарь #}
+{% if view == 'cal' %}
+<div class="ws-cal-wrap">
+  <section class="box ws-cal">
+    <header class="ws-cal-h">
+      <a class="fl" href="{{ url_for(home_ep, v='cal', m=prev_m) }}" aria-label="Предыдущий месяц">‹</a>
+      <b>{{ month_name }} {{ y }}</b>
+      <a class="fl" href="{{ url_for(home_ep, v='cal', m=next_m) }}" aria-label="Следующий месяц">›</a>
+      {% if y != today.year or m != today.month %}<a class="lc-undo" href="{{ url_for(home_ep, v='cal') }}">сегодня</a>{% endif %}
+      <a class="lc-undo ws-cs" href="{{ url_for('ws.calendar_settings') }}" title="Какие события из базы показывать в календаре">⚙ Что показывать</a>
+    </header>
+    <div class="ws-grid">
+      {% for wd in weekdays %}<div class="ws-wd{{ ' we' if loop.index > 5 }}">{{ wd }}</div>{% endfor %}
+      {% for wk in weeks %}{% for c in wk %}
+      <div class="ws-day{{ ' out' if not c.in }}{{ ' today' if c.d == today }}{{ ' we' if c.d.weekday() > 4 }}">
+        <div class="ws-dn"><span>{{ c.d.day }}</span>
+          <a class="ws-add" href="{{ url_for(home_ep, v='cal', m=y ~ '-' ~ m, due=c.d.isoformat(), _anchor='ws-quick') }}" title="Задача на {{ c.d.strftime('%d.%m') }}" aria-label="Добавить задачу на {{ c.d.strftime('%d.%m') }}">＋</a></div>
+        {% for e in c.ev[:3] %}<span class="ws-ev {{ e.kind }}{{ ' done' if e.done }}{{ ' late' if e.late and not e.arch }}{{ ' arch' if e.arch }}" data-tip="{{ kind_t[e.kind] }}: {{ e.title }}{{ ' · выполнено' if e.done }}{{ ' · проект в архиве — можно забыть' if e.arch else (' · просрочено' if e.late) }}">{{ e.title }}</span>{% endfor %}
+        {% if c.ev|length > 3 %}<span class="ws-more" data-tip="{% for e in c.ev[3:] %}{{ e.title }}{{ '; ' if not loop.last }}{% endfor %}">ещё {{ c.ev|length - 3 }}</span>{% endif %}
+      </div>
+      {% endfor %}{% endfor %}
+    </div>
+    <div class="ch-legend ws-legend">{% for k, t, _, _ in cal_kinds if k in cal_on %}<span><i class="ws-lg {{ k }}"></i>{{ t|lower }}</span>{% endfor %}<span><i class="ws-lg done"></i>выполнено</span><span><i class="ws-lg late"></i>просрочено</span></div>
+  </section>
+
+  <aside class="box ws-agenda">
+    <h2>Сегодня и ближайшее</h2>
+    {% set ns = namespace(d=none) %}
+    {% for e in agenda %}
+      {% if e.d != ns.d %}{% set ns.d = e.d %}<div class="ws-ag-d{{ ' late' if e.d < today }}">{% if e.d == today %}Сегодня{% elif e.d < today %}Просрочено · {{ e.d.strftime('%d.%m') }}{% else %}{{ weekdays[e.d.weekday()] }}, {{ e.d.strftime('%d.%m') }}{% endif %}</div>{% endif %}
+      <div class="ws-ag-i {{ e.kind }}{{ ' late' if e.late }}">
+        <i></i><span>{% if e.project %}<a href="{{ url_for('main.project', project_id=e.project.id) }}">{{ e.title }}</a>{% else %}{{ e.title }}{% endif %}
+        <em class="mu sm">{{ kind_t[e.kind] }}{% if e.sub %} · {{ e.sub }}{% endif %}</em></span>
+        {% if e.kind == 'task' %}<form method="post" action="{{ url_for('ws.task_status', tid=e.task.id) }}" class="inl">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="done"><input type="hidden" name="v" value="cal">
+          <button class="ws-tick" title="Отметить выполненной" aria-label="Выполнено">✓</button></form>{% endif %}
+      </div>
+    {% else %}<div class="empty">На ближайшие две недели ничего нет.</div>{% endfor %}
+  </aside>
+</div>
+<details class="help-d"><summary>Что попадает в календарь и как перенести его в Google Календарь</summary>
+  <ul class="mu sm">
+    <li>Ваши задачи со сроком (синие) и данные проектов в работе: плановые даты вех из «Плановых дат», отгрузка по файлу
+      заказа, оценка руководителя производства, плановые даты проверки ОТК.</li>
+    <li>«＋» в дне — новая задача на этот день. Наведите мышь на событие — подсказка целиком.</li>
+    <li>«⬇ В Google Календарь» — файл .ics (события за месяц назад и год вперёд). В Google Календаре: «Настройки →
+      Импорт и экспорт → Импорт», выберите файл. Повторный импорт обновляет события. Автоматическая подписка —
+      когда программа будет на сервере с внешним адресом.</li>
+  </ul></details>
+
+{# ============================================================ канбан #}
+{% elif view == 'kanban' %}
+<div class="kb" id="kb">
+  {% for k, title, items in columns %}
+  <section class="kb-col kb-{{ k }}" data-status="{{ k }}">
+    <header><b>{{ title }}</b><span class="kb-n">{{ items|length }}</span></header>
+    <div class="kb-list">
+      {% for t in items %}
+      <article class="kb-card{{ ' prio' if t.priority }}{{ ' late' if t.due and t.due < today and t.status != 'done' }}" draggable="true" data-id="{{ t.id }}" id="t-{{ t.id }}">
+        <div class="kb-t">{% if t.priority %}<span class="kb-p" title="Важная">!</span>{% endif %}{{ t.title }}{% if t.repeat %} <span class="mu" title="Повторяется: {{ dict(repeats)[t.repeat.rule] }}">↻</span>{% endif %}</div>
+        <div class="kb-meta">{{ due_chip(t) }}{% if t.project %}<a class="chip s-i" href="{{ url_for('main.project', project_id=t.project.id) }}">{{ t.project.number }}</a>{% endif %}</div>
+        <div class="kb-act">
+          {% set keys = statuses|map(attribute=0)|list %}{% set idx = keys.index(k) %}
+          {% if idx > 0 %}<form method="post" action="{{ url_for('ws.task_status', tid=t.id) }}" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="{{ keys[idx - 1] }}"><input type="hidden" name="v" value="kanban"><button class="kb-mv" title="В «{{ statuses[idx - 1][1] }}»" aria-label="Назад">‹</button></form>{% endif %}
+          <details class="kb-ed"><summary title="Изменить">изменить</summary>{{ task_form(t, 'kanban') }}</details>
+          {% if idx < keys|length - 1 %}<form method="post" action="{{ url_for('ws.task_status', tid=t.id) }}" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="{{ keys[idx + 1] }}"><input type="hidden" name="v" value="kanban"><button class="kb-mv" title="В «{{ statuses[idx + 1][1] }}»" aria-label="Вперёд">›</button></form>{% endif %}
+        </div>
+      </article>
+      {% else %}<div class="kb-empty">пусто</div>{% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+<details class="help-d"><summary>Как работать с канбаном (Getting Things Done)</summary>
+  <ul class="mu sm">
+    <li><b>Входящие</b> — всё, что пришло в голову или от заказчика: записать сразу, разобрать позже.</li>
+    <li><b>Следующие</b> — разобрано, понятно, что делать; <b>В работе</b> — делаете сейчас (лучше не больше 3);
+      <b>Ожидание</b> — ждёте ответа (заказчик, поставщик, производство); <b>Готово</b> — сделано.</li>
+    <li>Перетащите карточку мышью в другую колонку или нажмите ‹ ›. «изменить» — срок, проект, заметки, напоминание.</li>
+  </ul></details>
+<script>
+/* перетаскивание карточек между колонками: сохраняется сразу (без перезагрузки) */
+(function () {
+  var token = "{{ csrf_token() }}", drag = null;
+  document.querySelectorAll(".kb-card").forEach(function (c) {
+    c.addEventListener("dragstart", function (e) { drag = c; c.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; });
+    c.addEventListener("dragend", function () { c.classList.remove("dragging"); drag = null;
+      document.querySelectorAll(".kb-col").forEach(function (x) { x.classList.remove("over"); }); });
+  });
+  document.querySelectorAll(".kb-col").forEach(function (col) {
+    col.addEventListener("dragover", function (e) { if (drag) { e.preventDefault(); col.classList.add("over"); } });
+    col.addEventListener("dragleave", function () { col.classList.remove("over"); });
+    col.addEventListener("drop", function (e) {
+      e.preventDefault(); col.classList.remove("over");
+      if (!drag || drag.parentNode === col.querySelector(".kb-list")) return;
+      var fd = new FormData(); fd.append("csrf_token", token); fd.append("status", col.dataset.status);
+      fetch("{{ url_for('ws.task_status', tid=0) }}".replace("/0/", "/" + drag.dataset.id + "/"),
+            {method: "POST", body: fd, headers: {"X-Requested-With": "fetch"}})
+        .then(function (r) { if (r.ok) location.reload(); else alert("Не удалось перенести задачу."); });
+    });
+  });
+})();
+</script>
+
+{# ============================================================ матрица Эйзенхауэра #}
+{% elif view == 'matrix' %}
+<p class="mu sm">Квадрат определяется сам: <b>важно</b> — галочка «важная» (при добавлении или «изменить»);
+  <b>срочно</b> — срок сегодня, завтра, послезавтра или уже прошёл. Задача без срока — «не срочно».</p>
+<div class="eis">
+  {% for k, title, act, items in eis %}
+  <section class="eis-q eis-{{ k }}">
+    <header><b>{{ title }}</b><span class="mu sm">— {{ act }}</span><span class="kb-n">{{ items|length }}</span></header>
+    {% for t in items %}
+    <div class="eis-i"><span>{% if t.priority %}<span class="kb-p">!</span>{% endif %}{{ t.title }}
+      {% if t.delegated_from %}<i class="mu sm">· от {{ t.delegated_from.by.display_name }}</i>{% endif %}</span>{{ due_chip(t) }}
+      {% if t.project %}<span class="chip s-i">{{ t.project.number }}</span>{% endif %}
+      {% if delegates and not t.delegated_to %}{{ delegate_form(t, 'matrix', k == 'delegate') }}{% endif %}
+      <form method="post" action="{{ url_for('ws.task_status', tid=t.id) }}" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="done"><input type="hidden" name="v" value="matrix"><button class="ws-tick" title="Выполнено">✓</button></form></div>
+    {% else %}<div class="kb-empty">пусто</div>{% endfor %}
+  </section>
+  {% endfor %}
+</div>
+<details class="help-d"><summary>Как задачи попадают в квадраты</summary>
+  <p class="mu sm">Важно — у задачи стоит галочка «важная» («изменить»). Срочно — срок сегодня, завтра, послезавтра или
+  уже прошёл. Задачи в квадратах — те же, что в канбане и списке дел; ✓ — выполнено. «Передать…» (делегировать) —
+  задача уходит сотруднику во «Входящие» с вашим сроком и проектом; у вас она переходит в «Ожидание» и закрывается
+  сама, когда исполнитель отметит «Готово».</p></details>
+
+{# ============================================================ список дел #}
+{% else %}
+<section class="box ws-mail">
+  <form method="post" action="{{ url_for('ws.save_email') }}" class="ws-mail-f">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <span class="pl-lab">Напоминания на почту</span>
+    <input type="email" name="email" value="{{ email }}" placeholder="ваш e-mail" aria-label="E-mail для напоминаний">
+    <button class="btn sec">Сохранить</button>
+    <span class="mu sm">письмо — в день срока и один раз, если срок прошёл (у задач с «напомнить»); Telegram — позже</span>
+  </form>
+</section>
+{% for gid, title, items in groups if items %}
+{% if gid == 'done' %}<details class="jr" id="g-arch">{# 25.11.2026: выполненные — свёрнутым архивом #}
+  <summary><b>{{ title }}</b> <span class="mu sm">{{ items|length }}</span></summary>{% endif %}
+<section class="ws-group{{ ' late' if gid == 'late' }}{{ ' jr-in' if gid == 'done' }}" id="g-{{ gid }}">
+  {% if gid != 'done' %}<h2>{{ title }} <span class="mu">{{ items|length }}</span></h2>{% endif %}
+  {% for t in items %}
+  <div class="ws-row{{ ' done' if t.status == 'done' }}{{ ' prio' if t.priority }}" id="t-{{ t.id }}">
+    <form method="post" action="{{ url_for('ws.task_status', tid=t.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="v" value="todo">
+      <input type="hidden" name="status" value="{{ 'next' if t.status == 'done' else 'done' }}">
+      <button class="ws-check{{ ' on' if t.status == 'done' }}" title="{{ 'Вернуть в работу' if t.status == 'done' else 'Выполнено' }}" aria-label="Выполнено">{{ '✓' if t.status == 'done' }}</button></form>
+    <div class="ws-row-b">
+      <div class="ws-row-t">{% if t.priority %}<span class="kb-p" title="Важная">!</span>{% endif %}{{ t.title }}{% if t.repeat %} <span class="mu" title="Повторяется: {{ dict(repeats)[t.repeat.rule] }}">↻</span>{% endif %}</div>
+      <div class="kb-meta"><span class="chip s-w">{{ t.status_label }}</span>{{ due_chip(t) }}
+        {% if t.project %}<a class="chip s-i" href="{{ url_for('main.project', project_id=t.project.id) }}">{{ t.project.number }}</a>{% endif %}
+        {% if t.remind and t.due and t.status != 'done' %}<span class="mu sm" title="Напоминание на почту">✉</span>{% endif %}
+        {% if t.notes %}<span class="mu sm ws-note">{{ t.notes }}</span>{% endif %}</div>
+    </div>
+    <details class="kb-ed"><summary>изменить</summary>{{ task_form(t, 'todo') }}</details>
+  </div>
+  {% endfor %}
+</section>
+{% if gid == 'done' %}</details>{% endif %}
+{% else %}
+<div class="tw"><div class="empty">Задач пока нет — добавьте первую в строке выше.</div></div>
+{% endfor %}
+{% endif %}
+{% endblock %}

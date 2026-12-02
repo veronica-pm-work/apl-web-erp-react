@@ -1,0 +1,152 @@
+{% extends "layout.html" %}
+{# «Маршрутная карта» (слесарь): состав части проекта, как загрузил технолог, — урезанно. Чего нет на бумаге:
+   где позиция сейчас, «можно собирать» у сборок, повторяющиеся сборки, поиск по № чертежа и № компонента
+   (строка подсвечивается, Enter — следующее совпадение). Уровень сборки — цветной полосой. #}
+{% block title %}Маршрутная карта{% if project %} · {{ project.number }}{% endif %} · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% if not project %}
+<div class="ord-head"><h1>Маршрутная карта</h1></div>
+{% for p in projects %}
+<section class="ocard">
+  <div class="ocard-top">
+    <div class="ocard-name">
+      <a href="{{ url_for('prod.route_card', project=p.id) }}"><b>{{ p.number }}</b></a>
+      <span class="oname">{% for pr in p.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+      <span class="mu">{{ p.products[0].partner if p.products else '' }}</span>
+      {% if p.launch is none %}<span class="chip s-w">не запущен в производство</span>{% endif %}
+    </div>
+    <div class="lc-act"><a class="btn bsm" href="{{ url_for('prod.route_card', project=p.id) }}">Открыть маршрутку</a></div>
+  </div>
+</section>
+{% else %}
+<div class="tw"><div class="empty">Проектов нет — вас ещё не назначили в бригаду ни одного заказа.</div></div>
+{% endfor %}
+
+{% else %}
+{% if projects|length > 1 %}<div class="crumb"><a href="{{ url_for('prod.route_card') }}">Маршрутная карта</a> › {{ project.number }}</div>{% endif %}
+<div class="ord-head"><h1>Маршрутная карта · {{ project.number }}</h1>
+  <span class="mu">{% for pr in project.products %}{{ pr.name or pr.code }}{% if pr.partner %} · {{ pr.partner }}{% endif %}{{ '; ' if not loop.last }}{% endfor %}</span>
+</div>
+
+<div class="rc-find">
+  <label><span>№ чертежа</span><input type="search" id="f-drw" placeholder="например 703875293" autocomplete="off" inputmode="search"></label>
+  <label><span>№ компонента</span><input type="search" id="f-nr" placeholder="например 35" autocomplete="off" inputmode="numeric"></label>
+  <span class="rc-hit mu" id="f-hit" aria-live="polite"></span>
+</div>
+
+<div class="stat-pills" id="rc-pills">
+  <button type="button" class="sp-i on" data-f="all"><b>{{ counts.all }}</b> все позиции</button>
+  <button type="button" class="sp-i" data-f="asm"><b>{{ counts.asm }}</b> сборки</button>
+  <button type="button" class="sp-i{{ ' hot' if counts.ready }}" data-f="ready"><b>{{ counts.ready }}</b> можно собирать</button>
+  <button type="button" class="sp-i" data-f="done"><b>{{ counts.done }}</b> готово</button>
+</div>
+
+{% macro rep_list(items, box_id, title, what) %}
+<details class="box bfold wide" id="{{ box_id }}">
+  <summary><b>{{ title }}</b><span class="mu">{{ items|length }} — {{ what }}</span></summary>
+  <div class="tw"><table class="lz sheet">
+    <thead><tr><th>№ чертежа</th><th>Наименование</th><th class="c">Раз в проекте</th><th class="c">Всего шт</th><th>Позиции (№ компонента)</th></tr></thead>
+    <tbody>
+    {% for r in items %}
+      <tr><td class="nowrap"><b>{{ r.code }}</b></td>
+        <td>{{ r.name }}</td><td class="c"><span class="xc ok">×{{ r.times }}</span></td><td class="c"><b>{{ r.qty|qty }}</b></td>
+        <td>{% for nr in r.nrs %}<a href="#" class="rc-go" data-nr="{{ nr }}">{{ nr }}</a>{{ ', ' if not loop.last }}{% endfor %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</details>
+{% endmacro %}
+{# повторы: одинаковые № чертежа и наименование; сборки — с СБО, детали — без #}
+{% if repeats %}{{ rep_list(repeats, 'rep', 'Повторяющиеся сборки', 'можно собирать партией') }}{% endif %}
+{% if rep_parts %}{{ rep_list(rep_parts, 'rep-p', 'Повторяющиеся детали', 'одинаковые детали в разных местах') }}{% endif %}
+
+<div class="tw scroll">
+<table class="lz sheet rc" id="rc">
+  <thead><tr><th>№ комп.</th><th>№ чертежа</th><th>Наименование</th><th class="c">Кол-во</th><th>Материал</th><th>Маршрут</th><th>Где сейчас</th><th title="Вопрос по чертежу конструктору или технологу">Вопрос</th></tr></thead>
+  <tbody>
+  {% for r in rows %}{% set c = r.c %}
+    <tr id="nr-{{ c.nr }}" data-drw="{{ c.code|lower }}" data-nr="{{ c.nr|lower }}"
+        data-f="{{ 'asm ' if r.asm }}{{ 'ready ' if r.ready }}{{ 'done' if r.where == 'готова' }}" class="{{ 'done' if r.where == 'готова' }}">
+      <td class="c mu">{{ c.nr }}</td>
+      <td class="lvc nowrap" style="--lc:var(--lv{{ r.lv }})" title="Уровень {{ c.level or 1 }}"><b>{{ c.code }}</b>
+        {% if rep_count.get(c.code) %}<span class="xc ok" title="Такая же позиция встречается в проекте {{ rep_count[c.code] }} раза">×{{ rep_count[c.code] }}</span>{% endif %}</td>
+      <td>{{ c.name or '' }}</td>
+      <td class="c"><b>{{ c.qty|qty if c.qty is not none else '' }}</b></td>
+      <td class="mu sm">{{ c.material or '' }}</td>
+      <td><div class="route">{% for code, st, nm in r.route %}<span class="{{ 'd' if st == 'd' }}" title="{{ nm }}{{ ' — сделано' if st == 'd' }}">{{ code }}</span>{% endfor %}</div></td>
+      <td class="nowrap">
+        {% if r.asm and r.ready %}<span class="chip s-d">✓ можно собирать</span>
+        {% elif r.asm and r.ready is sameas false %}<span class="chip s-w" title="{{ r.miss|join(', ') }}">ждёт деталей: {{ r.miss|length }}</span>
+        {% elif r.where %}<span class="chip {{ r.cls }}">{{ r.where }}</span>{% endif %}
+      </td>
+      {# вопрос по чертежу: кому (конструктор / технолог изделия), текст — письмо и комментарий к позиции #}
+      {% set n = c.comments|length %}{% set pr = c.product %}
+      <td class="cmc">
+        <details class="cmd rcq"><summary title="Вопрос по чертежу {{ c.code }}">{% if n %}💬 {{ n }}{% else %}<span class="q">?</span>{% endif %}</summary>
+          <div class="cmpop">
+            {% for m in c.comments[-3:] %}<div><span class="mu">{{ m.user.display_name if m.user else '' }}, {{ (m.created_at|dt).split(' ')[0] }}:</span> {{ m.text }}</div>{% endfor %}
+            <form method="post" action="{{ url_for('prod.route_question', comp_id=c.id) }}" class="rcq-f">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <b>Вопрос по чертежу {{ c.code }}</b>
+              <label><input type="radio" name="who" value="design" required> Конструктору{% if pr.designer_name %} <span class="mu">({{ pr.designer_name }})</span>{% endif %}</label>
+              <label><input type="radio" name="who" value="tech" required> Технологу{% if pr.technologist_name %} <span class="mu">({{ pr.technologist_name }})</span>{% endif %}</label>
+              <textarea name="text" rows="3" maxlength="900" required placeholder="Что непонятно по чертежу или маршруту…" aria-label="Вопрос"></textarea>
+              <button class="btn bsm">Отправить вопрос</button>
+            </form>
+          </div>
+        </details>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<div class="empty" id="rc-none" hidden>Ничего не найдено.</div>
+<script>
+(function () {
+  var rows = [].slice.call(document.querySelectorAll("#rc tbody tr")), drw = document.getElementById("f-drw"),
+      nr = document.getElementById("f-nr"), hit = document.getElementById("f-hit"), mode = "all", found = [], cur = -1;
+  function apply(jump) {
+    var d = drw.value.trim().toLowerCase(), n = nr.value.trim().toLowerCase();
+    found = [];
+    rows.forEach(function (r) {
+      var okF = mode === "all" || (" " + r.dataset.f + " ").indexOf(" " + mode + " ") >= 0;
+      r.hidden = !okF;
+      var m = okF && (d || n) && (!d || r.dataset.drw.indexOf(d) >= 0) && (!n || r.dataset.nr === n);
+      r.classList.toggle("hl", !!m);
+      if (m) found.push(r);
+    });
+    document.querySelectorAll("#rc tr.hl-cur").forEach(function (r) { r.classList.remove("hl-cur"); });
+    hit.textContent = (d || n) ? (found.length ? "найдено: " + found.length + (found.length > 1 ? " · Enter — следующая" : "") : "не найдено") : "";
+    cur = -1;
+    if (jump && found.length) next();
+    document.getElementById("rc-none").hidden = rows.some(function (r) { return !r.hidden; });
+  }
+  function next() {
+    if (!found.length) return;
+    if (cur >= 0) found[cur].classList.remove("hl-cur");
+    cur = (cur + 1) % found.length;
+    found[cur].classList.add("hl-cur");
+    found[cur].scrollIntoView({block: "center", behavior: "smooth"});
+  }
+  [drw, nr].forEach(function (inp) {
+    inp.oninput = function () { apply(true); };
+    inp.onkeydown = function (e) { if (e.key === "Enter") { e.preventDefault(); next(); } };
+  });
+  document.querySelectorAll("#rc-pills [data-f]").forEach(function (b) {
+    b.onclick = function () {
+      mode = b.dataset.f;
+      document.querySelectorAll("#rc-pills [data-f]").forEach(function (x) { x.classList.toggle("on", x === b); });
+      apply(false);
+    };
+  });
+  var back = location.hash && document.getElementById(location.hash.slice(1));   /* после вопроса — к строке */
+  if (back) { back.classList.add("hl-cur"); back.scrollIntoView({block: "center"}); }
+  document.querySelectorAll(".rc-go").forEach(function (a) {   /* из «Повторяющихся сборок» — к позиции */
+    a.onclick = function (e) { e.preventDefault(); drw.value = ""; nr.value = a.dataset.nr; apply(true); };
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

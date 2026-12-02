@@ -1,0 +1,84 @@
+{% extends "layout.html" %}
+{# «Лазер: детали (DXF)» (27.11.2026) — отдельный модуль: детали ЛР запущенных частей проекта с картинкой из DXF,
+   длиной реза, пробивками и выгрузкой DXF для станка. Ведомость «Лазерная резка» (laser.html) не меняется. #}
+{% block title %}Лазер: детали (DXF){% if project %} · {{ project.number }}{% endif %} · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% if not project %}
+<div class="ord-head"><h1>Лазер: детали (DXF)</h1></div>
+{% for p, n in parts %}
+<section class="ocard">
+  <div class="ocard-top">
+    <div class="ocard-name">
+      <a href="{{ url_for('prod.laser_parts', project=p.id) }}"><b>{{ p.number }}</b></a>
+      <span class="oname">{% for pr in p.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+      <span class="mu">{{ p.products[0].partner if p.products else '' }}</span>
+      {% if n %}<span class="chip s-p">не вырезано: {{ n }}</span>{% else %}<span class="chip s-d">✓ всё вырезано</span>{% endif %}
+    </div>
+    <div class="lc-act"><a class="btn bsm" href="{{ url_for('prod.laser_parts', project=p.id) }}">Открыть детали</a></div>
+  </div>
+</section>
+{% else %}
+<div class="tw"><div class="empty">Нет запущенных частей проектов с работой ЛР.</div></div>
+{% endfor %}
+
+{% else %}
+{% set can_up = can_edit('lparts', 'upload') %}
+<div class="crumb"><a href="{{ url_for('prod.laser_parts') }}">Лазер: детали (DXF)</a> › {{ project.number }}</div>
+<div class="ord-head"><h1>Лазер: детали · {{ project.number }}</h1>
+  <div class="lc-act">
+    {% if can_up %}
+    <form method="post" action="{{ url_for('prod.laser_dxf_upload', project_id=project.id) }}" enctype="multipart/form-data" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="btn sec bsm" title="DXF деталей (можно несколько или ZIP). Позиция находится по имени «pos12_чертёж.dxf» (как делает DXF ANDRITZ), надписи «pos=pos.12» или № чертежа">⇪ Загрузить DXF
+        <input type="file" name="file" accept=".dxf,.zip" multiple hidden onchange="this.form.submit()"></label>
+    </form>{% endif %}
+    {% if n_dxf %}
+    <form method="post" action="{{ url_for('prod.laser_dxf_zip', project_id=project.id) }}" class="inl" id="dxfzip">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn bsm" name="scope" value="open" title="ZIP для папки станка: отмеченные галочкой, а если ничего не отмечено — все невырезанные. Внутри папки по толщине и марке">⬇ DXF для станка</button>
+      <button class="btn sec bsm" name="scope" value="all" title="Все загруженные DXF этой части проекта">все DXF</button>
+    </form>{% endif %}
+  </div>
+</div>
+<div class="stat-pills">
+  <span class="sp-i"><b>{{ rows|length }}</b> деталей</span>
+  <span class="sp-i{{ ' hot' if n_dxf < rows|length }}"><b>{{ n_dxf }}</b> с DXF</span>
+  {% if downloads %}<span class="sp-i" title="{% for d in downloads %}{{ d.at|dt }} — {{ d.user.display_name if d.user else '' }}, {{ d.count }} шт.&#10;{% endfor %}">⬇ скачано: {{ downloads[0].at|dt }}</span>{% endif %}
+</div>
+{% if rows %}
+<div class="tw scroll">
+<table class="lz sheet">
+  <thead><tr>{% if n_dxf %}<th class="c" title="Отметить для «⬇ DXF для станка»">⬇</th>{% endif %}
+    <th>№ поз. по МК</th><th>№ чертежа</th><th>Деталь</th><th>Длина реза</th><th>Пробивок</th><th>Габарит, мм</th>
+    <th>Материал</th><th>Толщина</th><th>Кол-во</th><th>Состояние</th></tr></thead>
+  <tbody>
+  {% for r in rows %}{% set op, dx = r.op, r.comp.dxf %}
+    <tr class="{{ 'done' if r.state == 'd' }}">
+      {% if n_dxf %}<td class="c">{% if dx and not dx.error %}<input type="checkbox" name="op" value="{{ op.id }}" form="dxfzip" aria-label="DXF {{ r.comp.code }} — для станка">{% endif %}</td>{% endif %}
+      <td>{{ r.comp.nr }}</td>
+      <td class="nowrap"><b>{{ r.comp.code }}</b></td>
+      <td class="dxf-c">
+        {% if dx and dx.svg %}<details><summary title="{{ dx.filename }} — нажмите, чтобы увеличить">{{ dx.svg|safe }}</summary>
+          <div class="dxf-big">{{ dx.svg|safe }}<a class="lnk sm" href="{{ url_for('prod.laser_dxf_file', comp_id=r.comp.id) }}">⬇ {{ dx.filename }}</a></div></details>
+        {% elif dx and dx.error %}<span class="chip s-w" title="{{ dx.filename }}">⚠ {{ dx.error }}</span>
+        {% else %}<span class="mu">нет DXF</span>{% endif %}
+      </td>
+      <td class="nowrap">{% if dx and dx.cut_len is not none %}{{ '%.2f'|format(dx.cut_len / 1000) }} м{% endif %}</td>
+      <td class="c">{{ dx.pierces if dx and dx.pierces is not none else '' }}</td>
+      <td class="nowrap">{% if dx and dx.bbox_w is not none %}{{ dx.bbox_w|qty }} × {{ dx.bbox_h|qty }}{% endif %}</td>
+      <td class="nowrap">{{ r.grade }}</td>
+      <td class="c">{{ r.thick|qty if r.thick is not none else '' }}</td>
+      <td class="c"><b>{{ r.plan|qty }}</b></td>
+      <td><span class="chip {{ {'d': 's-d', 'p': 's-p'}.get(r.state, 's-w') }}">
+        {%- if r.state == 'd' %}✓ готово{% elif r.state == 'p' %}в работе{% else %}ожидает{% endif -%}</span></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="tw"><div class="empty">В этой части проекта нет деталей с работой ЛР.</div></div>
+{% endif %}
+{% endif %}
+{% endblock %}

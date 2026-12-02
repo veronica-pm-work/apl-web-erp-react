@@ -1,0 +1,57 @@
+{% extends "layout.html" %}
+{% from "_ui.html" import state_chip %}
+{% from "_cards.html" import progress, search_bar, search_script %}
+{% block title %}Сводная по изделиям · APL Production{% endblock %}
+{% block content %}
+{% if no_modules %}
+<div class="note">Для вашей должности ({{ current_user.role_label }}) пока нет модулей. Обратитесь в IT.</div>
+{% else %}
+<div class="ord-head">
+  <h1>Сводная по изделиям</h1>
+  {% if can_archive and done_count %}<a class="fl" href="{{ url_for('main.project_archive') }}">📁 Архив проектов ({{ done_count }})</a>{% endif %}
+</div>
+
+{% if groups %}
+{% set cards = groups|map(attribute=1)|sum(start=[]) %}
+<div class="hr-tiles">
+  <div><b>{{ parts_count }}</b><span>частей проектов в работе</span></div>
+  <div><b>{{ cards|rejectattr('launched')|list|length }}</b><span>не запущены в производство</span></div>
+  <div class="{{ 'alert' if cards|selectattr('vk_wait')|list }}"><b>{{ cards|selectattr('vk_wait')|list|length }}</b><span>детали ВК ещё в пути</span></div>
+  <div class="{{ 'alert' if cards|selectattr('overdue')|list }}"><b>{{ cards|selectattr('overdue')|list|length }}</b><span>срок прошёл</span></div>
+</div>
+{{ search_bar("Найти: номер, изделие, заказчик или № чертежа детали", [("all", "Все", parts_count),
+     ("nl", "Не запущены", cards|rejectattr('launched')|list|length), ("vk", "Детали ВК в пути", cards|selectattr('vk_wait')|list|length),
+     ("late", "Срок прошёл", cards|selectattr('overdue')|list|length)]) }}
+
+{% for order, items in groups %}
+<div class="ogroup">
+  <div class="sh-ord"><b>Заказ {{ order }}</b> <span class="mu">частей: {{ items|length }}</span></div>
+  {% for r in items %}{% set p = r.project %}{% set s = r.st %}
+  <section class="ocard{{ ' st-late' if r.overdue }}" data-s="{{ (p.number ~ ' ' ~ (r.products|map(attribute='name')|join(' ')) ~ ' ' ~ (r.pr.partner if r.pr else ''))|lower }}"
+           data-d="{{ r.drawings }}" data-href="{{ url_for('main.project', project_id=p.id) }}"
+           data-nl="{{ 0 if r.launched else 1 }}" data-vk="{{ 1 if r.vk_wait else 0 }}" data-late="{{ 1 if r.overdue else 0 }}">
+    <div class="ocard-top">
+      <div class="ocard-name">
+        <a href="{{ url_for('main.project', project_id=p.id) }}"><b>{{ p.number }}</b></a>
+        <span class="oname">{% for x in r.products %}{{ x.name or x.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+        <span class="mu">{{ r.pr.partner if r.pr else '' }}</span>
+        {{ state_chip(s) }}
+        {% if r.launched %}<span class="chip s-p">в производстве</span>{% elif r.products %}<span class="chip s-w">не запущен</span>{% endif %}
+        {% if s.coop_issued %}<span class="chip s-d" title="Мастер отдал детали с кооперации в бригаду">Кооперация отдана в бригаду</span>
+        {% elif s.coop_ready %}<span class="chip s-d" title="Детали с кооперации приняты и прошли входной контроль ОТК">Кооперация проверена — можно в работу</span>{% endif %}
+        {% if is_tech and p.has_notification_errors %}<span class="chip s-l" title="Есть неотправленные уведомления — откройте проект, вкладка «Уведомления»">письмо!</span>{% endif %}
+      </div>
+      {{ progress(r) }}
+    </div>
+    <div class="found" hidden>🔎 деталь найдена в составе — Enter или щелчок по номеру откроет её</div>
+  </section>
+  {% endfor %}
+</div>
+{% endfor %}
+{{ search_script() }}
+{% else %}
+<div class="tw"><div class="empty">Проектов в работе нет.
+  {% if current_user.role in ('technologist', 'techhead') %} Загрузите проект в разделе <a href="{{ url_for('main.projects') }}">«Загрузка проекта»</a>.{% endif %}</div></div>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,121 @@
+{% extends "layout.html" %}
+{# «Сборка» (слесарь): заказы, на которые назначен; заказ — свёрнутая строка (ход «сборок 3 из 7», срок, бригада),
+   внутри — сборки с одной кнопкой «Сделано». Завершённые — свёрнуто внизу. Пояснения — в руководстве. #}
+{% from "_cards.html" import mini %}
+{% from "_fields.html" import cf_head, cf_cells with context %}
+{% block title %}Сборка · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% macro order(c, opened) %}{% set p = c.project %}{% set late = c.deadline and c.deadline < today and c.done < c.total %}
+<details class="jr ogroup-vk asm-o" id="p-{{ p.id }}"{{ ' open' if opened }}>
+  <summary>
+    <b>{{ p.number }}</b>
+    <span class="mu">{% for pr in p.products %}{{ pr.name or pr.code }}{% if pr.partner %} · {{ pr.partner }}{% endif %}{{ '; ' if not loop.last }}{% endfor %}</span>
+    {% if c.deadline %}<span class="chip {{ 's-l' if late else 's-p' }}">срок {{ c.deadline.strftime('%d.%m.%Y') }}</span>{% endif %}
+    {% if not c.launched %}<span class="chip s-w" title="Мастер ещё не отправил проект в производство — собирать нельзя">не запущен в производство</span>{% endif %}
+    <span class="sp"></span>
+    {{ mini('Сборки', [c.done, c.total], 'Сборки готовы') }}
+  </summary>
+  {% if c.brigade %}<p class="mu sm asm-brig">Бригада: {{ c.brigade }}</p>{% endif %}
+  {% if c.ops %}
+  <div class="tw scroll">
+  <table class="lz sheet">
+    <thead><tr><th>Сборка</th><th class="c">Кол-во</th><th class="c">Вес</th><th>Маршрут</th>{{ cf_head(cfields) }}
+      {% if can_view('asm', 'done') %}<th class="act-h">Готово</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for pr, comp, op in c.ops %}{% set mine = op.marks|selectattr('dept_code', 'equalto', my_dept)|first %}
+      {% set miss = c.missing.get(op.id, []) %}{% set blocked = not mine and (not c.launched or miss) %}
+      <tr id="c-{{ op.id }}" class="{{ 'done' if op.state == 'd' }}">
+        {# уровень сборки — цветной полосой слева (как на странице проекта), без отступа: номера ровно по краю #}
+        {% set lv = [comp.level or 1, 7]|min %}
+        <td class="lvc" style="--lc:var(--lv{{ lv }})" title="Уровень сборки {{ comp.level or 1 }}"><b>{{ comp.code }}</b>
+          <div class="mu sm">поз. {{ comp.nr }}{% if comp.name %} · {{ comp.name }}{% endif %}</div></td>
+        <td class="c"><b>{{ comp.qty|qty if comp.qty is not none else '' }}</b></td>
+        <td class="c">{{ comp.weight|qty if comp.weight is not none else '' }}</td>
+        <td><div class="route">{% for o in comp.ops_sorted %}<span class="{{ 'd' if o.state == 'd' }}{{ ' cur' if o.id == op.id }}">{{ o.code_raw }}</span>{% endfor %}</div></td>
+        {{ cf_cells('asm', cfields, cvals, op.id) }}
+        {% if can_view('asm', 'done') %}
+        <td class="act-c"><div class="mk">
+          {% if mine %}<span class="chip s-d" title="{{ mine.done_by.display_name if mine.done_by else '' }}, {{ mine.done_at|dt }}">✓ сделано {{ (mine.done_at|dt).split(' ')[0] }}</span>{% endif %}
+          {% if can_edit('asm', 'done') %}
+          <form method="post" action="{{ url_for('prod.assembly_mark', op_id=op.id) }}" class="inl"
+                {% if mine %}onsubmit="return confirm('Снять отметку о готовности сборки {{ comp.code }}?')"{% endif %}>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="done" value="{{ '0' if mine else '1' }}">
+            {% if mine %}<button class="lc-undo" title="Снять отметку">снять</button>
+            {% elif blocked %}<span class="mk-f" title="{% if not c.launched %}Проект ещё не запущен в производство{% else %}Не готовы входящие позиции: {{ miss|join(', ') }}{% endif %}">
+              <button class="btn bsm" disabled>Сделано</button></span>
+            {% else %}<button class="btn bsm">Сделано</button>{% endif %}
+          </form>
+          {% elif not mine %}<span class="mu">—</span>{% endif %}
+          {% if not mine and c.launched and miss %}<span class="chip s-w" title="{{ miss|join(', ') }}">ждёт деталей: {{ miss|length }}</span>{% endif %}
+        </div>
+          {# 25.11.2026: решение ОТК и «Вызвать ОТК» прямо в строке сборки (у слесаря нет раздела «Контроль качества») #}
+          {% set oe = comp.otk_entry %}
+          {% if oe and oe.has_data %}<div class="sm"><span class="chip {{ 's-d' if oe.status == 'done' else ('s-l' if oe.status == 'nc' else 's-p') }}">ОТК: {{ oe.status_label }}</span>
+            {% if oe.verdict_note %}<div class="mu sm">{{ oe.verdict_note }}</div>{% endif %}</div>{% endif %}
+          {% if can_edit('otkj', 'presented') %}
+          <details class="sm"><summary>Вызвать ОТК</summary>
+            <form method="post" action="{{ url_for('otk.add') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="component_id" value="{{ comp.id }}"><input type="hidden" name="kinds" value="ОТК">
+              <input type="hidden" name="present" value="1"><input type="hidden" name="next" value="{{ request.full_path }}#c-{{ op.id }}">
+              <input type="text" name="comment" maxlength="300" placeholder="что проверить (например, размер 1200)" aria-label="Что проверить">
+              <button class="btn bsm">Вызвать</button>
+            </form></details>
+          {% endif %}</td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <div class="empty">В этом заказе нет сборок (позиций с операцией СБО).</div>
+  {% endif %}
+</details>
+{% endmacro %}
+{% block content %}
+<div class="ord-head"><h1>Сборка</h1></div>
+{% set todo = active|sum(attribute='total') - active|sum(attribute='done') %}
+<div class="stat-pills">
+  <span class="sp-i{{ ' hot' if todo }}"><b>{{ todo }}</b> собрать</span>
+  <span class="sp-i"><b>{{ active|length }}</b> изделий в работе</span>
+  {% if finished %}<span class="sp-i"><b>{{ finished|length }}</b> завершено</span>{% endif %}
+</div>
+{# детали едут в бригаду: задания мастера логисту по проектам бригады (23.11.2026) #}
+{% for t in moves if not t.done_at %}
+<section class="ocard{{ '' if t.started_at else ' st-act' }}">
+  <div class="ocard-top"><div class="ocard-name"><b>{{ t.project.number }}</b>
+    <span class="oname">детали едут к вам в бригаду: {{ t.items|length }} поз.</span>
+    {% if t.started_at %}<span class="chip s-i">логист везёт{{ ' · ' ~ t.assignee.display_name if t.assignee }}</span>{% else %}<span class="chip s-p">мастер дал задание {{ (t.created_at|dt)[:10] }}</span>{% endif %}</div></div>
+  <form method="post" action="{{ url_for('lg.taken', task_id=t.id) }}" class="ocard-body lg-f">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% for it in t.items %}{% if it.taken %}<span class="chip s-d" title="{{ it.taken.by.display_name if it.taken.by else '' }}">{{ it.component.code }} — забрали сами</span>
+    {% else %}<label class="chip s-w"><input type="checkbox" name="item" value="{{ it.id }}"> {{ it.component.code }} · {{ it.source }}</label>{% endif %}{% endfor %}
+    {% if t.items|rejectattr('taken')|list %}<button class="btn sec bsm" title="Отмеченные детали бригада забрала с участка сама (ничего не отмечено — все) — логист их не везёт">Бригада забрала сама</button>{% endif %}
+  </form>
+</section>
+{% endfor %}
+{% set delivered = moves|selectattr('done_at')|list %}
+{% if delivered %}<details class="help-d"><summary>Доставлено в бригаду: {{ delivered|length }}</summary>
+  {% for t in delivered %}<p class="mu sm">{{ t.project.number }} · {{ t.items|length }} поз. · {{ t.done_at|dt }}{{ ' · ' ~ t.done_by.display_name if t.done_by }}</p>{% endfor %}</details>{% endif %}
+{% for p in wait_wps %}<p class="mu sm"><span class="chip s-w">{{ p.number }}</span> вы в бригаде, сборки появятся, когда инженер по сварке отметит «Журнал WPS готов».</p>{% endfor %}
+{% for c in active %}{{ order(c, false) }}{% else %}{# заказы свёрнуты; раскрывается щелчком или после «Сделано» (#c-…) #}
+<div class="tw"><div class="empty">Сейчас на вас не назначено заказов со сборками.</div></div>
+{% endfor %}
+
+{% if finished %}
+<details class="box bfold wide" id="done-orders" style="margin-top:14px">
+  <summary><b>Завершённые заказы</b><span class="mu">{{ finished|length }} — все сборки готовы</span></summary>
+  {% for c in finished %}{{ order(c, false) }}{% endfor %}
+</details>
+{% endif %}
+<script>
+(function () {  /* после «Сделано» (#c-<строка>) — раскрыть её заказ (и «Завершённые», если он там) и показать строку */
+  var row = location.hash && document.getElementById(location.hash.slice(1));
+  if (!row) return;
+  for (var d = row.closest("details"); d; d = d.parentElement && d.parentElement.closest("details")) d.open = true;
+  row.scrollIntoView({block: "center"});
+})();
+</script>
+{% endblock %}

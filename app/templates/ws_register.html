@@ -1,0 +1,104 @@
+{% extends "layout.html" %}
+{# Реестр «Рабочего пространства»: Контакты / Документы / Расчёты (app/workspace.py, REGISTERS). Таблица своих записей,
+   поиск, форма добавления / изменения, выгрузка в Excel. Записи — карточки с рамками «подпись — значение» (дизайн 40:
+   без таблицы и прокрутки вбок). Стиль — docs/DESIGN.md. #}
+{% block title %}{{ r.title }} · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% set cols = r.fields|selectattr(3)|list %}
+{% set obj = edit %}
+<div class="ord-head"><h1>{{ r.title }}</h1><span class="mu">{{ r.sub }}</span>
+  <a class="btn sec bsm" href="{{ url_for('ws.reg_list', key=key, q=q or None, xlsx=1) }}">⬇ Excel</a></div>
+
+<div class="stat-pills ws-reg-bar">
+  <span class="sp-i">{{ 'найдено' if q else ('в архиве' if arch else 'записей') }}: <b>{{ items|length }}</b></span>
+  <div class="seg small"><a class="fl{{ ' on' if not arch }}" href="{{ url_for('ws.reg_list', key=key) }}">В работе</a>
+    <a class="fl{{ ' on' if arch }}" href="{{ url_for('ws.reg_list', key=key, arch=1) }}" title="Записи, у которых все изделия отгружены или закрыты">Архив ({{ n_arch }})</a></div>
+  <form method="get" class="ws-find"><input type="search" name="q" value="{{ q }}" placeholder="Поиск по всем полям" aria-label="Поиск"></form>
+  <div class="hd-save"><a class="btn" href="{{ url_for('ws.reg_list', key=key, new=1, project=pnum or None, _anchor='ws-form') }}">＋ {{ r.one|capitalize }}</a></div>
+</div>
+
+{% if proj_counts %}
+<div class="rk-proj">
+  <span class="pl-lab">По проектам</span>
+  {% if pnum %}<a class="chip s-w" href="{{ url_for('ws.reg_list', key=key) }}">все проекты ×</a>{% endif %}
+  {% for n, cnt in proj_counts %}<a class="rk-pc{{ ' on' if pnum == n }}" href="{{ url_for('ws.reg_list', key=key, project=n, arch=1 if arch else None) }}"><b>{{ n }}</b> <span class="mu">{{ cnt }}</span></a>{% endfor %}
+</div>
+{% endif %}
+
+{% if new %}
+<section class="box ws-form" id="ws-form">
+  <h2>{{ ('Изменить ' ~ r.one) if obj else ('Новый ' ~ r.one) }}</h2>
+  <form method="post" action="{{ url_for('ws.reg_save', key=key, oid=obj.id) if obj else url_for('ws.reg_save', key=key) }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="ws-form-g">
+      {% for k, label, t, _ in r.fields %}{% set v = obj[k] if obj else (request.args.get(k) or none) %}
+      {% set tag = 'div' if t == 'projsel' else 'label' %}<{{ tag }} class="ws-f{{ ' wide' if t in ('long', 'projsel') }}"><span>{{ label }}{% if loop.first or (t == 'projsel' and r.need_project) %} *{% endif %}</span>
+        {% if t == 'projsel' %}{% set sel = proj_list(v) if obj else ([pnum] if pnum else []) %}
+          <div class="ws-psel">{% for p in projects %}<label class="ws-pc"><input type="checkbox" name="{{ k }}" value="{{ p.number }}"{{ ' checked' if p.number in sel }}> {{ p.number }}{% if p.products %} <span class="mu sm">{{ p.products[0].name or p.products[0].code }}</span>{% endif %}</label>{% endfor %}</div>
+        {% elif t == 'long' %}<textarea name="{{ k }}" rows="3">{{ v or '' }}</textarea>
+        {% elif t == 'date' %}<input type="date" name="{{ k }}" value="{{ v.isoformat() if v else '' }}">
+        {% elif t == 'num' %}<input type="text" inputmode="decimal" name="{{ k }}" value="{{ '' if v is none else (v|string).replace('.', ',') }}">
+        {% else %}<input type="{{ {'email': 'email', 'tel': 'tel', 'url': 'url'}.get(t, 'text') }}" name="{{ k }}" value="{{ v or '' }}"
+                 {% if loop.first %}required{% endif %}{% if t == 'proj' %} list="dl-proj" placeholder="26098/01, 26100/01"{% elif k in r.suggest %} list="dl-{{ k }}"{% endif %}>{% endif %}
+      </{{ tag }}>
+      {% endfor %}
+      {% if r.files %}<label class="ws-f wide"><span>Файл</span>
+        {% if obj and obj.stored_name %}<span class="ws-file"><a href="{{ url_for('ws.doc_file', oid=obj.id) }}">{{ obj.orig_name }}</a>
+          <label class="ws-chk"><input type="checkbox" name="drop_file" value="1"> убрать файл</label></span>{% endif %}
+        <input type="file" name="file"></label>{% endif %}
+    </div>
+    <div class="ws-edit-act">
+      <button class="btn">Сохранить</button>
+      <a class="lc-undo" href="{{ url_for('ws.reg_list', key=key) }}">отмена</a>
+      {% if obj %}<button class="lc-undo ws-del" name="delete" value="1" onclick="return confirm('Удалить «{{ obj.name }}»?')">удалить</button>{% endif %}
+    </div>
+  </form>
+  <datalist id="dl-proj">{% for p in projects %}<option value="{{ p.number }}">{% endfor %}</datalist>
+  {% for k, opts in r.suggest.items() %}<datalist id="dl-{{ k }}">{% for o in opts %}<option value="{{ o }}">{% endfor %}</datalist>{% endfor %}
+</section>
+{% endif %}
+
+{% if items %}
+{% set hide = ('projects', 'status') %}
+{% if totals and items|length > 1 %}
+<div class="ws-tot">
+  {% for k, label, t, _ in cols if k in totals %}<div class="mini"><span>{{ label }} — итого</span><em>{{ ('%.2f'|format(totals[k])).replace('.', ',') if totals[k] else '—' }}</em></div>{% endfor %}
+</div>
+{% endif %}
+{% for o in items %}{% set e = extra.get(o.id) if extra else none %}
+<section class="ocard ws-rc{{ ' hl' if obj and obj.id == o.id }}{% if e and o.plan_hours is not none and o.plan_hours < e.total %} st-act{% endif %}" id="r-{{ o.id }}">
+  <div class="ocard-top">
+    <div class="ocard-name"><span class="oname">{{ o.name }}</span>
+      {% for n in proj_list(o.projects) %}<a class="chip s-i" href="{{ url_for('ws.reg_list', key=key, project=n, arch=1 if arch else None) }}">{{ n }}</a>{% endfor %}
+      {% if o.status %}<span class="chip s-w">{{ o.status }}</span>{% endif %}</div>
+    <div class="ws-rc-act">
+      {% if r.files %}{% if o.stored_name %}<a class="lc-undo" href="{{ url_for('ws.doc_file', oid=o.id) }}" title="{{ o.orig_name }}">📄 файл</a>{% endif %}
+        {% if o.link %}<a class="lc-undo" href="{{ o.link }}" target="_blank" rel="noopener">ссылка</a>{% endif %}
+        {% if o.gdrive %}<a class="lc-undo" href="{{ o.gdrive }}" target="_blank" rel="noopener">Drive</a>{% endif %}{% endif %}
+      {% if r.shared and o.owner_id in owners %}<span class="mu sm">{{ owners[o.owner_id].display_name }}</span>{% endif %}
+      {% if o.owner_id == current_user.id %}<a class="lc-undo" href="{{ url_for('ws.reg_list', key=key, edit=o.id, _anchor='ws-form') }}">изменить</a>{% endif %}
+    </div>
+  </div>
+  <div class="ws-rc-kv">
+    {% for f in cols[1:] if f[0] not in hide %}{% set v = val(o, f) %}{% if v %}
+    <div><span>{{ f[1] }}</span>
+      {% if f[2] == 'email' %}<a href="mailto:{{ v }}">{{ v }}</a>{% elif f[2] == 'tel' %}<a href="tel:{{ v|replace(' ', '') }}">{{ v }}</a>{% else %}<b>{{ v }}</b>{% endif %}</div>
+    {% endif %}{% endfor %}
+    {% if e %}
+    <div class="ws-norm" title="Часы по нормам и формулам «Норм и загрузки»; в скобках — доля работ, для которых хватило данных"><span>По нормам, ч: сделано / всего</span><b>{{ e.done|string|replace('.', ',') }} / {{ e.total|string|replace('.', ',') }}</b>{% if e.cover < 100 %}<i>посчитано {{ e.cover }}%</i>{% endif %}</div>
+    {% if o.plan_hours is not none %}{% set d = o.plan_hours - e.total %}
+    <div class="{{ 'ws-bad' if d < 0 else 'ws-good' }}"><span>План − нормы, ч</span><b>{{ '+' if d > 0 }}{{ ('%.1f'|format(d)).replace('.', ',') }}</b><i>{{ 'заложено меньше норм' if d < 0 else 'запас к нормам' }}</i></div>{% endif %}
+    {% endif %}
+  </div>
+</section>
+{% endfor %}
+{% else %}
+<div class="tw"><div class="empty">{{ 'Ничего не найдено.' if q else 'Записей пока нет — нажмите «＋ ' ~ r.one|capitalize ~ '».' }}</div></div>
+{% endif %}<details class="help-d"><summary>Чьи это данные и как выгрузить</summary>
+  <p class="mu sm">{% if r.shared %}Документы общие: их видят все, у кого модуль «Документы»; изменить и удалить может тот,
+  кто добавил. Документ привязывается к одной или нескольким частям проектов — он виден и в карточке проекта
+  («Документы проекта»).{% else %}Записи личные — их видите только вы.{% endif %} «⬇ Excel» — выгрузка всех (или найденных) записей в файл Excel.
+  Поле «Проекты» — номера частей проектов через запятую (подсказка при вводе).{% if r.files %} Файл хранится в программе
+  (папка instance/uploads/ws), ссылки — открываются в новой вкладке.{% endif %}</p></details>
+{% endblock %}

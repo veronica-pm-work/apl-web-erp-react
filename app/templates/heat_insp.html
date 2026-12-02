@@ -1,0 +1,44 @@
+{% extends "layout.html" %}
+{# «Плавки» (инспектор качества ОТК): номера плавок по частям проектов, выгрузка маршрутки с плавками,
+   отметка «Плавки проверены по traceability». #}
+{% block title %}Плавки · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Плавки</h1><span class="mu">проверка номеров плавок по traceability</span>
+  <div class="seg small" style="margin-left:auto">
+    <a class="fl{{ ' on' if not arch }}" href="{{ url_for('heatinsp.index') }}">Действующие</a>
+    <a class="fl{{ ' on' if arch }}" href="{{ url_for('heatinsp.index', arch='1') }}">Архив</a></div></div>
+<div class="tw scroll">
+{% if rows %}
+<table class="lz sheet">
+  <thead><tr><th>Часть проекта</th><th>Плавки</th><th>Сертификаты 3.1</th><th>Маршрутка</th><th>Проверка по traceability</th></tr></thead>
+  <tbody>{% for p, st in rows %}
+  <tr><td><a class="lnk" href="{{ url_for('main.project', project_id=p.id, _anchor='heatsb') }}"><b>{{ p.number }}</b></a>
+      <div class="mu sm">{% for pr in p.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</div></td>
+    <td>{% if st.complete %}<span class="chip s-d">{{ st.filled }} из {{ st.total }}</span>{% else %}<span class="chip s-p">{{ st.filled }} из {{ st.total }}</span>{% endif %}</td>
+    <td class="sm">
+      {% if st.heats %}<span class="chip {{ 's-d' if st.cert_have|length == st.heats|length else 's-p' }}" title="Плавок в ведомостях участков: {{ st.heats|length }}">{{ st.cert_have|length }} из {{ st.heats|length }} плавок</span>
+        {% for c in p.heat_certs %}<div><a class="lnk" href="{{ url_for('heatinsp.cert_file', cert_id=c.id) }}" target="_blank" title="{{ c.original_name }}">{{ c.heat_no }}</a>
+          {% if can_sign %}<form method="post" action="{{ url_for('heatinsp.cert_delete', cert_id=c.id) }}" class="inl" onsubmit="return confirm('Открепить сертификат от плавки {{ c.heat_no }}?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="lnk sm" title="Открепить">✕</button></form>{% endif %}</div>{% endfor %}
+        {% set missing = st.heats|reject('in', st.cert_have)|list %}{% if missing %}<div class="mu sm">без сертификата: {{ missing|join(', ') }}</div>{% endif %}
+      {% else %}<span class="mu sm">плавок в ведомостях участков пока нет</span>{% endif %}
+      {% if can_sign and st.heats %}<form method="post" action="{{ url_for('heatinsp.certs_upload', project_id=p.id) }}" enctype="multipart/form-data" class="inl">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="btn sec bsm" title="Сертификаты материала (PDF, можно несколько): плавка ищется в имени файла и в тексте PDF; сначала предпросмотр">⇪ Сертификаты из PDF
+          <input type="file" name="file" accept=".pdf" multiple hidden onchange="this.form.submit()"></label></form>{% endif %}</td>
+    <td>{% if st.complete %}<a class="btn sec bsm" href="{{ url_for('main.route_heats', project_id=p.id) }}">⬇ Маршрутка с плавками</a>{% else %}<span class="mu sm">будет, когда заполнят все</span>{% endif %}</td>
+    <td>{% if p.heat_check %}<span class="chip s-d">✓ проверены</span>
+        <div class="mu sm">{{ p.heat_check.by.display_name if p.heat_check.by else '' }}, {{ p.heat_check.at|dt }}{% if p.heat_check.note %} — {{ p.heat_check.note }}{% endif %}</div>
+        {% if can_sign %}<form method="post" action="{{ url_for('heatinsp.check', project_id=p.id) }}" class="inl"
+              onsubmit="return confirm('Снять отметку «Плавки проверены»?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="undo" value="1"><button class="lnk sm">снять</button></form>{% endif %}
+      {% elif can_sign and st.complete %}
+        <form method="post" action="{{ url_for('heatinsp.check', project_id=p.id) }}" class="inl">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="text" name="note" maxlength="500" placeholder="Примечание (по желанию)" aria-label="Примечание">
+          <button class="btn bsm">✓ Плавки проверены</button></form>
+      {% else %}<span class="mu sm">не проверены</span>{% endif %}</td></tr>
+  {% endfor %}</tbody></table>
+{% else %}<div class="empty">Частей проектов с резкой заготовки нет.</div>{% endif %}
+</div>
+{% endblock %}

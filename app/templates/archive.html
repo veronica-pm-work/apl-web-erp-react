@@ -1,0 +1,67 @@
+{% extends "layout.html" %}
+{# «Архив проектов»: папки по годам загрузки, поиск внутри года, карточки как в «Заказах в работе» (только просмотр). #}
+{% block title %}Архив проектов{% if year %} · {{ year }}{% endif %} · APL Production{% endblock %}
+{% block content %}
+{% macro mini(label, a, tip='') -%}
+  <div class="mini" title="{{ tip or label }}: {{ a[0] }} из {{ a[1] }}">
+    <span>{{ label }}</span>
+    {% if a[1] %}<i><b style="width:{{ (a[0] * 100 / a[1])|round|int }}%"></b></i><em>{{ a[0] }}/{{ a[1] }}</em>
+    {% else %}<em class="mu">—</em>{% endif %}
+  </div>
+{%- endmacro %}
+<div class="ord-head"><h1>Архив проектов</h1><span class="mu">завершено всего: {{ total }}</span></div>
+
+{% if years %}
+<div class="ord-bar">
+  <div class="seg years" role="tablist" aria-label="Год">
+    {% for y, items in years %}<a class="fl{{ ' on' if y == year }}" href="{{ url_for('main.project_archive', year=y) }}">📁 {{ y }} <span class="mu">({{ items|length }})</span></a>{% endfor %}
+  </div>
+  <form method="get" action="{{ url_for('main.project_archive') }}" class="afind">
+    <input type="hidden" name="year" value="{{ year }}">
+    <input type="search" name="q" value="{{ q }}" class="ofind" placeholder="Найти в {{ year }}: номер, изделие, заказчик" aria-label="Поиск в архиве за {{ year }}">
+    {% if q %}<a class="fl" href="{{ url_for('main.project_archive', year=year) }}">Сбросить</a>{% endif %}
+  </form>
+</div>
+
+{% for r in cards %}{% set p = r.project %}{% set pr = r.products[0] if r.products else none %}
+<section class="ocard done-card st-idle" data-s="{{ (p.number ~ ' ' ~ (r.products|map(attribute='name')|join(' ')) ~ ' ' ~ (pr.partner if pr else ''))|lower }}">
+  <div class="ocard-top">
+    <div class="ocard-name">
+      <a href="{{ url_for('main.project', project_id=p.id) }}"><b>{{ p.number }}</b></a>
+      <span class="oname">{% for x in r.products %}{{ x.name or x.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+      <span class="mu">{{ pr.partner if pr else '' }}</span>
+      <a class="btn sec bsm" href="{{ url_for('main.export', project=p.id) }}" title="Excel в оформлении «Контроля производства»: кто и когда сделал каждую работу">⬇ Архив проекта</a>
+      {% if can_delete %}{# 25.11.2026: удалить архивный проект из базы — суперпользователь и IT; подтверждение номером #}
+      <form method="post" action="{{ url_for('main.archive_delete', project_id=p.id) }}" class="inl"
+            onsubmit="var v = prompt('Удалить проект {{ p.number }} из базы навсегда? Сначала скачайте «⬇ Архив проекта», если он нужен.\nДля подтверждения введите номер проекта: {{ p.number }}'); if (v === null) return false; this.confirm.value = v; return true;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="confirm" value="">
+        <button class="lc-undo ws-del" title="Удалить из базы навсегда (восстановить — только из резервной копии)">удалить из базы</button></form>{% endif %}
+    </div>
+    <div class="ocard-prog">
+      {{ mini('Заготовка', r.blank) }}{{ mini('Детали ВК', r.coop) }}{{ mini('Сборки', r.asm) }}{{ mini('Проверка ОТК', r.otk) }}
+    </div>
+  </div>
+  <div class="ocard-body">
+    <div class="ofield"><label>Загружен</label><b>{{ (p.created_at|dt).split(' ')[0] }}</b></div>
+    {% if r.shipped %}<div class="ofield"><label>Отгружено</label><b>{{ r.shipped.strftime('%d.%m.%Y') }}</b></div>
+    {% else %}<div class="ofield"><label>Закрыт</label><b>{{ (r.finished|dt).split(' ')[0] if r.finished else '—' }}</b>
+      {% if r.closed_by_it %}<span class="hint">{{ r.closed_note or 'закрыт IT' }}</span>{% endif %}</div>{% endif %}
+    {% if r.deadline %}<div class="ofield"><label>Срок был</label><b>{{ r.deadline.strftime('%d.%m.%Y') }}</b></div>{% endif %}
+    <div class="ofield brig"><label>Бригада</label>
+      {% for u in r.brigade %}<span class="person">{{ u.display_name }}</span>{% else %}<span class="mu">—</span>{% endfor %}</div>
+    {% set it = r.itp if r.itp and r.itp.id in seen_itps else none %}
+    {% if can_ws or (it and can_prg) or it %}<div class="ofield"><label>Выгрузки</label>
+      {% if can_ws %}<a href="{{ url_for('ws.customer_report', project_id=p.id, lang='ru') }}" title="Excel с диаграммами: статус, готовность сборок">⬇ Отчёт заказчику</a>
+        · <a href="{{ url_for('ws.customer_report', project_id=p.id, lang='en') }}">EN</a>{% endif %}
+      {% if it and can_prg %} · <a href="{{ url_for('prg.export_xlsx', itp_id=it.id) }}">⬇ Progress report</a>{% endif %}
+      {% if it %} · <a href="{{ url_for('itp.export_xlsx', itp_id=it.id) }}">⬇ ITP</a>
+        · <a href="{{ url_for('itp.view', itp_id=it.id) }}">заказ {{ it.number }}</a>{% endif %}</div>{% endif %}
+  </div>
+</section>
+{% else %}
+<div class="tw"><div class="empty">{% if q %}В {{ year }} году ничего не найдено.{% else %}В {{ year }} году завершённых проектов нет.{% endif %}</div></div>
+{% endfor %}
+{% else %}
+<div class="tw"><div class="empty">В архиве пока нет проектов — сюда попадают завершённые.</div></div>
+{% endif %}
+{% endblock %}

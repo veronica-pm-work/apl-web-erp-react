@@ -1,0 +1,12 @@
+{% extends "layout.html" %}
+{# «Диаграммы» (руководитель проекта): Ганта, готовность по этапам, отклонения от плана, темп и прогноз.
+   Данные — app/charts.py; стиль — docs/DESIGN.md (статусные цвета, рамки, тихие подписи). Подсказки — при наведении
+   (data-tip). Пояснения — docs/11_manual («Диаграммы»). #}
+{% block title %}Диаграммы · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Диаграммы</h1><span class="mu">сроки и ход частей проектов: план, факт, прогноз</span></div>
+
+{% set ch_ep, ch_args, in_order = 'charts.index', {}, false %}
+{% include '_charts_body.html' %}
+{% endblock %}

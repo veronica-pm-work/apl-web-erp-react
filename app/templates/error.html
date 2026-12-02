@@ -1,0 +1,9 @@
+{% extends "layout.html" %}
+{% block title %}Ошибка {{ code }} · APL Production{% endblock %}
+{% block content %}
+<div class="empty">
+  <p class="big">{{ code }}</p>
+  <p>{{ text }}</p>
+  <a class="btn" href="{{ url_for('main.index') }}">На стартовую страницу</a>
+</div>
+{% endblock %}

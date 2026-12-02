@@ -1,0 +1,64 @@
+{% extends "layout.html" %}
+{# «Почта уведомлений» (IT): плашки — сколько адресов задано и включена ли отправка; таблица «кому / когда / адрес»;
+   внизу — панель «Сохранить адреса»; почтовый сервер — строкой. Пояснения — в руководстве (docs/11_manual). #}
+{% block title %}Почта уведомлений · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% set n_set = rows|selectattr('effective')|list|length %}
+<div class="ord-head"><h1>Почта уведомлений</h1><span class="mu">кому уходят письма · несколько адресов — через запятую</span></div>
+
+<div class="stat-pills hd-sticky">
+  <span class="sp-i{{ ' hot' if n_set < rows|length }}"><b>{{ n_set }}</b> из {{ rows|length }} адресов задано</span>
+  <span class="sp-i" title="Необязательно: основной канал — почта">{% if tg.set %}✓ Telegram-бот подключён{% else %}Telegram — не подключён (необязательно){% endif %}</span>
+  <span class="sp-i{{ ' hot' if not smtp.ready }}">{% if smtp.ready %}✓ отправка настроена{% else %}отправка выключена — нет пароля в .env{% endif %}</span>
+  <div class="hd-save"><button class="btn" form="adm-f">Сохранить</button></div>
+</div>
+<div class="sheet-hdr">
+  <span><i>Сервер</i> {{ smtp.host }}:{{ smtp.port }} (SSL)</span>
+  <span><i>Отправитель</i> {{ smtp.user or '—' }}</span>
+  <span><i>Пароль</i> только в .env</span>
+</div>
+
+<form method="post" action="{{ url_for('admin.mail') }}" id="adm-f">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="tw">
+  <table class="lz sheet adm-mail">
+    <thead><tr><th>Кому</th><th>Когда</th><th>Адрес(а)</th><th title="Telegram chat id: каждое письмо этому адресату дублируется в Telegram (нужен токен бота ниже)">Telegram</th><th>Сейчас идут на</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td><b>{{ r.who }}</b></td>
+        <td class="mu sm">{{ r.when }}</td>
+        <td><input type="text" name="{{ r.key }}" value="{{ r.value }}" maxlength="500"
+                   placeholder="{{ r.env or 'адрес не задан' }}" aria-label="Адрес: {{ r.who }}"></td>
+        <td><input type="text" name="tg.{{ r.key }}" value="{{ r.tg }}" maxlength="200" placeholder="chat id" aria-label="Telegram: {{ r.who }}" style="max-width:160px"></td>
+        <td class="sm">{% if r.effective %}{{ r.effective }}{% if not r.value %} <span class="mu">(.env)</span>{% endif %}{% if r.tg %} <span class="mu">+ TG</span>{% endif %}
+            {% else %}<span class="chip s-l">не задан</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <h2>Повторные письма</h2>
+  <div class="tw"><table class="lz sheet">
+    <thead><tr><th>Напоминание</th><th>Через сколько дней</th><th>По умолчанию</th></tr></thead>
+    <tbody>{% for k, t, d, cur in reminders %}<tr><td>{{ t }}</td>
+      <td><input type="number" name="remind.{{ k }}" value="{{ cur }}" min="0" max="365" style="width:90px" aria-label="Дней: {{ t }}">{% if cur == 0 %} <span class="chip s-w">выключено</span>{% endif %}</td>
+      <td class="mu">{{ d }}</td></tr>{% endfor %}</tbody></table></div>
+  <p class="mu sm">0 — письмо не отправляется.</p>
+  <h2>Telegram-бот</h2>
+  <div class="ocard{{ ' st-idle' if not tg.set }}">
+    <div class="ocard-top"><div class="ocard-name"><b>Токен бота</b>
+      {% if tg.set %}<span class="chip s-d">✓ задан (…{{ tg.tail }})</span>{% else %}<span class="chip s-w">не задан — сообщения в Telegram не уходят</span>{% endif %}</div></div>
+    <div class="ocard-body adm-tg">
+      <input type="password" name="tg_token" autocomplete="off" maxlength="120" placeholder="{{ 'новый токен — оставьте пустым, чтобы не менять' if tg.set else '123456789:AA… (от @BotFather)' }}" aria-label="Токен Telegram-бота">
+      {% if tg.set %}<label class="mu sm"><input type="checkbox" name="tg_clear" value="1"> удалить токен</label>{% endif %}
+    </div>
+    <details class="help-d"><summary>Как подключить бота и кому он пишет</summary><p class="mu sm">Создайте бота у @BotFather в Telegram, вставьте сюда его токен
+      и нажмите «Сохранить» — токен записывается в файл .env и сразу начинает работать. Каждый сотрудник один раз пишет боту
+      «/start»; его Telegram ID (chat id) IT вписывает в «Пользователи и пароли» → сотрудник → «Telegram». Сейчас бот
+      пишет логисту деталей о заданиях мастера.</p></details>
+    {% if contacts %}<div class="mu sm" style="margin-top:6px">Личные каналы: {% for u, c in contacts %}{{ u.display_name }}{% if c.email %} · {{ c.email }}{% endif %}{% if c.telegram %} · TG {{ c.telegram }}{% endif %}{{ '; ' if not loop.last }}{% endfor %}</div>{% endif %}
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,60 @@
+{% extends "layout.html" %}
+{# «Аналитика» (по умолчанию — IT): что показывают накопленные отметки. Сверху — качество данных (можно ли верить
+   цифрам), ниже карточки: выработка участков, кооперация ВК, ОТК, сроки (план / факт), узкие места. Только чтение.
+   «мало данных» — меньше {{ min_n }} наблюдений. Пояснения — docs/11_manual («Аналитика»). #}
+{% block title %}Аналитика · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% macro n1(v, d=1) %}{{ ('%.' ~ d ~ 'f')|format(v)|replace('.', ',') if v is not none else '—' }}{% endmacro %}
+{% macro few(s) %}{% if s.few %}<span class="chip s-w" title="Меньше {{ min_n }} наблюдений — не достоверно">мало данных</span>{% endif %}{% endmacro %}
+<div class="ord-head"><h1>Аналитика</h1><span class="mu">по отметкам в программе · медианы</span>
+  <div class="seg small" style="margin-left:auto">{% for d in periods %}<a class="fl{{ ' on' if d == period }}" href="{{ url_for('an.index', d=d) }}">{{ d }} дн.</a>{% endfor %}</div></div>
+
+<h2 class="ld-h">Качество данных</h2>
+<div class="stat-pills">
+  <span class="sp-i{{ ' hot' if q.system_pct is not none and q.system_pct < 80 }}" title="Выполненные работы, отмеченные в программе (остальные — из файла учётной системы)"><b>{{ n1(q.system_pct, 0) }}%</b> работ отмечено в программе</span>
+  <span class="sp-i"><b>{{ q.marks_period }}</b> отметок за {{ period }} дн.</span>
+  <span class="sp-i{{ ' hot' if q.plans_pct is not none and q.plans_pct < 80 }}"><b>{{ n1(q.plans_pct, 0) }}%</b> частей проектов с плановыми датами ({{ q.plans_n }})</span>
+  <span class="sp-i{{ ' hot' if q.exp_pct is not none and q.exp_pct < 80 }}"><b>{{ n1(q.exp_pct, 0) }}%</b> заказанных деталей ВК с датой прихода ({{ q.exp_n }})</span>
+</div>
+{% if q.weeks %}<div class="an-weeks" aria-label="Отметки по неделям">{% set mx = q.weeks|map(attribute=1)|max %}
+  {% for wk, n in q.weeks %}<div class="an-w" title="Неделя с {{ wk.strftime('%d.%m') }}: {{ n }} отметок"><i style="height:{{ (n / mx * 100)|round(0) }}%"></i><span>{{ wk.strftime('%d.%m') }}</span></div>{% endfor %}</div>{% endif %}
+<details class="help-d"><summary>Насколько можно доверять цифрам</summary><p class="mu sm">Цифры ниже достоверны, когда отметки ставятся в день выполнения работы: если доля работ, отмеченных в программе, ниже
+  80 % или отметки идут неравномерно (провалы по неделям), показатели занижены.</p></details>
+
+<div class="an-grid">
+  <section class="rg-card"><header><b>Выработка участков</b> <span class="mu sm">за {{ period }} дн.</span></header>
+    {% if out %}<table class="lz sheet an-t"><thead><tr><th>Участок</th><th class="c">Штук</th><th class="c">Дней с отметками</th><th class="c">Штук в день</th><th>По неделям</th></tr></thead>
+      <tbody>{% for r in out %}<tr><td>{{ r.title }} {{ few(r) }}</td><td class="c">{{ r.pcs|qty }}</td><td class="c">{{ r.days }}</td><td class="c"><b>{{ n1(r.rate, 0) }}</b></td>
+        <td>{% set mw = r.weeks|map(attribute=1)|max if r.weeks else 1 %}<span class="an-spark">{% for wk, n in r.weeks %}<i title="{{ wk.strftime('%d.%m') }}: {{ n|qty }}" style="height:{{ (n / mw * 100)|round(0) }}%"></i>{% endfor %}</span></td></tr>{% endfor %}</tbody></table>
+    {% else %}<div class="mu sm">Нет отметок участков за период.</div>{% endif %}
+  </section>
+
+  <section class="rg-card"><header><b>Кооперация ВК</b> <span class="mu sm">дней на шаге, медиана</span></header>
+    <table class="lz sheet an-t"><tbody>{% for label, s in coop.steps %}<tr><td>{{ label }} {{ few(s) }}</td><td class="c"><b>{{ n1(s.med) }}</b> дн.</td><td class="mu sm c">макс. {{ n1(s.max) }} · n={{ s.n }}</td></tr>{% endfor %}</tbody></table>
+    <div class="sm" style="margin-top:6px">Входной контроль: проверок {{ coop.checks }}, брак {{ coop.fail }}{% if coop.checks %} ({{ n1(coop.fail / coop.checks * 100, 0) }}%){% endif %}.
+      {% if coop.late %}<span class="chip s-l">приход просрочен: {{ coop.late|length }}</span>{% endif %}</div>
+  </section>
+
+  <section class="rg-card"><header><b>ОТК — журнал предъявления</b></header>
+    <table class="lz sheet an-t"><tbody>
+      <tr><td>От предъявления до заключения {{ few(otk.wait) }}</td><td class="c"><b>{{ n1(otk.wait.med) }}</b> дн.</td><td class="mu sm c">макс. {{ n1(otk.wait.max) }} · n={{ otk.wait.n }}</td></tr>
+      <tr><td>Принято с первого предъявления</td><td class="c"><b>{{ n1(otk.first_pct, 0) }}%</b></td><td class="mu sm c">заключений {{ otk.judged }}</td></tr>
+      <tr><td>Сейчас ждут проверки дольше 2 дней</td><td class="c"><b class="{{ 'pl-lt' if otk.waiting_long }}">{{ otk.waiting_long }}</b></td><td></td></tr>
+    </tbody></table>
+  </section>
+
+  <section class="rg-card"><header><b>Сроки: план и факт</b> <span class="mu sm">по «Плановым датам»</span></header>
+    <table class="lz sheet an-t"><thead><tr><th>Этап</th><th class="c">В срок</th><th class="c">Позже</th><th class="c">Опоздание, дн.</th><th class="c">Просрочено, не сделано</th></tr></thead>
+      <tbody>{% for r in dl %}<tr><td>{{ r.label }}</td><td class="c">{{ r.ok }}</td><td class="c">{{ r.late|length }}</td><td class="c">{{ n1(r.slip, 0) }}</td>
+        <td class="c{{ ' pl-lt' if r.open_late }}">{{ r.open_late }}</td></tr>{% endfor %}</tbody></table>
+    {% if not dl|selectattr('n')|list %}<div class="mu sm">Пока нет этапов с плановой и фактической датой.</div>{% endif %}
+  </section>
+
+  <section class="rg-card"><header><b>Узкие места</b> <span class="mu sm">очередь в рабочих днях («Нормы и загрузка»)</span></header>
+    {% if bottle %}<table class="lz sheet an-t"><tbody>{% for r in bottle %}<tr><td>{{ r.title }}</td><td class="c">{{ r.pcs|qty }} шт</td>
+      <td class="c"><b>{{ n1(r.fact_days or r.days) }}</b> дн. <span class="mu sm">{{ 'по факту' if r.fact_days else 'по нормам' }}</span></td></tr>{% endfor %}</tbody></table>
+    {% else %}<div class="mu sm">Нет данных о загрузке.</div>{% endif %}
+  </section>
+</div>
+{% endblock %}

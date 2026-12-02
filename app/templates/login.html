@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Вход · APL Production</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/apl.css') }}">
+</head>
+<body>
+<div class="top"><b>APL Production</b></div>
+<main class="login">
+  <h1>Вход</h1>
+  <p class="d">Войдите под своим логином. Меню и разделы зависят от должности.</p>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}<div class="flash {{ category }}" role="status">{{ message }}</div>{% endfor %}
+  {% endwith %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="fld"><label for="u">Логин</label>
+      <input type="text" id="u" name="username" autofocus required autocomplete="username"></div>
+    <div class="fld"><label for="p">Пароль</label>
+      <input type="password" id="p" name="password" required autocomplete="current-password"></div>
+    <button class="btn">Войти</button>
+  </form>
+</main>
+</body>
+</html>

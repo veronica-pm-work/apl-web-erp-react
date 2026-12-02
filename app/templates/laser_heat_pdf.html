@@ -1,0 +1,57 @@
+{% extends "layout.html" %}
+{# «Плавки из PDF» (мастер, 25.11.2026): предпросмотр — что найдено в отчётах раскроя, что совпало и будет записано,
+   что не совпало и почему, какие PDF не относятся к этой части проекта. Запись — кнопкой «Записать». #}
+{% block title %}Плавки из PDF · {{ project.number }} · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% if tube %}<div class="crumb"><a href="{{ url_for('blk.station_page', sid='tube') }}">Трубный лазер</a> ›
+  <a href="{{ url_for('blk.station_page', sid='tube', project=project.id) }}">{{ project.number }}</a> › Плавки из PDF</div>
+{% else %}<div class="crumb"><a href="{{ url_for('prod.laser') }}">Лазерная резка</a> ›
+  <a href="{{ url_for('prod.laser', project=project.id) }}">{{ project.number }}</a> › Плавки из PDF</div>{% endif %}
+<div class="ord-head"><h1>Плавки из PDF · {{ project.number }}</h1>
+  <span class="mu">проверьте и нажмите «Записать» — без этого ничего не меняется</span></div>
+{% if source %}<p class="mu sm">Папка: <b>{{ source }}</b> · PDF этой части проекта с листами из ведомости: {{ n_files }}</p>{% endif %}
+
+{% set good = rows|selectattr('ok')|list %}{% set bad = rows|rejectattr('ok')|list %}
+<div class="stat-pills">
+  <span class="sp-i"><b>{{ n_ok }}</b> будет записано</span>
+  <span class="sp-i"><b>{{ good|length - n_ok }}</b> уже есть</span>
+  <span class="sp-i"><b>{{ bad|length }}</b> не совпало</span>
+  <span class="sp-i"><b>{{ skipped_files|length }}</b> PDF пропущено</span>
+</div>
+
+{% if skipped_files %}
+<section class="ocard st-act"><div class="ocard-top"><div class="ocard-name"><b>PDF не относятся к {{ project.number }} или не прочитаны</b></div></div>
+  <ul class="sm">{% for name, why in skipped_files %}<li><b>{{ name }}</b> — {{ why }}</li>{% endfor %}</ul></section>
+{% endif %}
+
+{% if good %}
+<h2>Совпало — запишется в «Номер плавки»</h2>
+<div class="tw"><table class="lz sheet">
+  <thead><tr><th>PDF</th><th>Деталь в PDF</th><th>Nr ком.</th><th>Позиция</th><th>Плавка</th><th>Сейчас в ячейке</th><th>Действие</th></tr></thead>
+  <tbody>{% for r in good %}<tr>
+    <td class="sm">{{ r.file }}</td><td>{{ r.raw }}</td><td><b>{{ r.nr }}</b></td><td>{{ r.code }}</td><td><b>{{ r.heat }}</b></td>
+    <td class="mu">{{ r.current or '—' }}</td>
+    <td>{% if r.action == 'уже есть' %}<span class="chip">уже есть</span>{% elif r.action == 'добавить' %}<span class="chip s-p">добавить через «; »</span>{% else %}<span class="chip s-d">записать</span>{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+
+{% if bad %}
+<h2>Не совпало — не записывается</h2>
+<div class="tw"><table class="lz sheet">
+  <thead><tr><th>PDF</th><th>Деталь в PDF</th><th>Nr ком.</th><th>Позиция</th><th>Плавка</th><th>Что не совпало</th></tr></thead>
+  <tbody>{% for r in bad %}<tr>
+    <td class="sm">{{ r.file }}</td><td>{{ r.raw }}</td><td><b>{{ r.nr }}</b></td><td>{{ r.code or '—' }}</td><td>{{ r.heat }}</td>
+    <td class="sm">{{ r.why }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+
+{% if not rows and not skipped_files %}<div class="tw"><div class="empty">В PDF ничего не найдено.</div></div>{% endif %}
+
+<p>
+  {% if n_ok %}<form method="post" action="{{ url_for('blk.tube_heat_pdf_apply', project_id=project.id, token=token) if tube else url_for('prod.laser_heat_pdf_apply', project_id=project.id, token=token) }}" class="inl">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn">Записать плавки ({{ n_ok }})</button></form>{% endif %}
+  <a class="btn sec" href="{{ url_for('blk.station_page', sid='tube', project=project.id) if tube else url_for('prod.laser', project=project.id) }}">{{ 'Отмена' if n_ok else 'Назад к ведомости' }}</a>
+</p>
+{% endblock %}

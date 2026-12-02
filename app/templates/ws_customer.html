@@ -1,0 +1,88 @@
+{% extends "layout.html" %}
+{# Карточка заказчика: надёжность (вовремя), части проектов со светофором и сроками, журнал общения (+ задача на
+   следующий шаг), контакты, документы, открытые риски. Данные — app/workspace.py (customer). #}
+{% block title %}{{ name }} · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% set light_t = {'red': 'красный', 'yellow': 'жёлтый', 'green': 'зелёный'} %}
+<div class="crumb"><a href="{{ url_for('ws.customers') }}">← Заказчики</a></div>
+<div class="ord-head"><h1>{{ name }}</h1><span class="mu">карточка заказчика</span></div>
+<div class="stat-pills">
+  <span class="sp-i"><b>{{ stats.n }}</b> частей проектов</span><span class="sp-i"><b>{{ stats.open }}</b> в работе</span>
+  <span class="sp-i{{ ' hot' if stats.pct is not none and stats.pct < 90 }}"><b>{{ stats.pct if stats.pct is not none else '—' }}{{ '%' if stats.pct is not none }}</b> отгружено вовремя{% if stats.shipped %} ({{ stats.on_time }} из {{ stats.shipped }}){% endif %}</span>
+  <span class="sp-i"><b>{{ risks|length }}</b> открытых рисков</span>
+</div>
+
+<div class="cu-grid">
+<div class="cu-main">
+  <section class="box cu-box">
+    <h2>Части проектов</h2>
+    <div class="tw scroll"><table class="lz sheet">
+      <thead><tr><th></th><th>Проект</th><th>Изделие</th><th class="c">Готовность</th><th>Срок отгрузки</th><th>Отгружено</th><th class="c">Отклонение</th></tr></thead>
+      <tbody>{% for r in rows %}{% set L = lights.get(r.p.id) %}
+        <tr><td>{% if L %}<span class="lt {{ L.c }}" data-tip="{{ light_t[L.c] }}{{ ': ' ~ L.why|join('; ') if L.why }}"></span>{% elif r.done %}<span class="chip s-d">завершён</span>{% endif %}</td>
+          <td class="nowrap"><a href="{{ url_for('main.project', project_id=r.p.id) }}"><b>{{ r.p.number }}</b></a></td>
+          <td>{{ r.pr.name or r.pr.code }}</td>
+          <td class="c nowrap">{% if r.work[1] %}{{ (r.work[0] * 100 / r.work[1])|round|int }}%{% else %}—{% endif %}</td>
+          <td class="nowrap">{{ r.target.strftime('%d.%m.%Y') if r.target else '—' }}</td>
+          <td class="nowrap">{{ r.actual.strftime('%d.%m.%Y') if r.actual else '—' }}</td>
+          <td class="c">{% if r.dev is not none %}<span class="chip {{ 's-d' if r.dev <= 0 else 's-l' }}">{{ '+' if r.dev > 0 }}{{ r.dev }} дн.</span>{% endif %}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+  </section>
+
+  <section class="box cu-box" id="log">
+    <h2>Журнал общения</h2>
+    <form method="post" action="{{ url_for('ws.log_save') }}" class="cu-logf">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="customer" value="{{ name }}">
+      <input type="hidden" name="back" value="{{ url_for('ws.customer', name=name, _anchor='log') }}">
+      <label class="ws-f"><span>Дата</span><input type="date" name="on_date" value="{{ today.isoformat() }}"></label>
+      <label class="ws-f"><span>Вид</span><select name="kind">{% for k in kinds %}<option>{{ k }}</option>{% endfor %}</select></label>
+      <label class="ws-f"><span>Проект</span><select name="project_id"><option value="">—</option>{% for r in rows if not r.done %}<option value="{{ r.p.id }}">{{ r.p.number }}</option>{% endfor %}</select></label>
+      <label class="ws-f"><span>С кем</span><select name="contact_id"><option value="">—</option>{% for c in contacts %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}{% for c in my_contacts if c not in contacts %}<option value="{{ c.id }}">{{ c.name }}{{ ' · ' ~ c.company if c.company }}</option>{% endfor %}</select></label>
+      <label class="ws-f wide"><span>О чём говорили *</span><textarea name="text" rows="2" required></textarea></label>
+      <label class="ws-f"><span>Следующий шаг</span><input type="text" name="next_step" maxlength="300" placeholder="например: выслать чертежи на согласование"></label>
+      <label class="ws-f"><span>Когда</span><input type="date" name="next_date"></label>
+      <label class="ws-chk"><input type="checkbox" name="make_task" value="1" checked> задачей в мой список</label>
+      <div class="ws-edit-act"><button class="btn">Записать</button></div>
+    </form>
+    <div class="cu-tl">
+      {% for g in logs %}
+      <div class="cu-ev">
+        <span class="cu-dot"></span>
+        <div class="cu-ev-b">
+          <div class="cu-ev-h"><b>{{ g.on_date.strftime('%d.%m.%Y') }}</b> · {{ g.kind }}{% if g.contact %} · {{ g.contact.name }}{% endif %}{% if g.project %} · <a href="{{ url_for('main.project', project_id=g.project.id) }}">{{ g.project.number }}</a>{% endif %}
+            <span class="mu sm">· {{ g.owner.display_name if g.owner else '' }}</span>
+            {% if g.owner_id == current_user.id %}<form method="post" action="{{ url_for('ws.log_save', lid=g.id) }}" class="inl" onsubmit="return confirm('Удалить запись?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="delete" value="1"><input type="hidden" name="back" value="{{ url_for('ws.customer', name=name, _anchor='log') }}"><button class="lc-undo">удалить</button></form>{% endif %}</div>
+          <div class="cu-ev-t">{{ g.text }}</div>
+          {% if g.next_step %}<div class="sm"><span class="chip {{ 's-l' if g.next_date and g.next_date < today else 's-i' }}">дальше{{ ' · ' ~ g.next_date.strftime('%d.%m') if g.next_date }}</span> {{ g.next_step }}</div>{% endif %}
+        </div>
+      </div>
+      {% else %}<p class="mu sm">Записей пока нет.</p>{% endfor %}
+    </div>
+  </section>
+</div>
+
+<aside class="cu-side">
+  <section class="box cu-box">
+    <h2>Контакты <span class="mu sm">{{ contacts|length }}</span></h2>
+    {% for c in contacts %}<div class="cu-c"><b>{{ c.name }}</b><span class="mu sm">{{ c.role }}{{ ' · ' ~ c.company if c.company }}</span>
+      {% if c.email %}<a href="mailto:{{ c.email }}">{{ c.email }}</a>{% endif %}{% if c.phone %}<a href="tel:{{ c.phone|replace(' ', '') }}">{{ c.phone }}</a>{% endif %}</div>
+    {% else %}<p class="mu sm">Нет контактов с этой компанией.</p>{% endfor %}
+    <a class="btn sec bsm" href="{{ url_for('ws.reg_list', key='contacts', new=1, company=name, _anchor='ws-form') }}">＋ Контакт</a>
+  </section>
+  <section class="box cu-box">
+    <h2>Открытые риски <span class="mu sm">{{ risks|length }}</span></h2>
+    {% for r in risks %}<div class="cu-c"><span><span class="rk-score {{ r.level[0] }}"><b>{{ r.score }}</b></span> {{ r.title }}</span>
+      <span class="mu sm">{{ r.project.number if r.project }} · {{ r.status_label }}</span></div>
+    {% else %}<p class="mu sm">Нет.</p>{% endfor %}
+  </section>
+  <section class="box cu-box">
+    <h2>Документы <span class="mu sm">{{ docs|length }}</span></h2>
+    {% for d in docs[:12] %}<div class="cu-c"><b>{{ d.name }}</b><span class="mu sm">{{ d.doc_type }}{{ ' · ' ~ d.projects if d.projects }}</span></div>
+    {% else %}<p class="mu sm">Нет.</p>{% endfor %}
+    {% if docs|length > 12 %}<a class="lc-undo" href="{{ url_for('ws.reg_list', key='documents') }}">все документы</a>{% endif %}
+  </section>
+</aside>
+</div>
+{% endblock %}

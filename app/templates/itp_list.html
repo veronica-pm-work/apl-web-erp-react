@@ -1,0 +1,61 @@
+{% extends "layout.html" %}
+{# «ITP — Inspection and Test Plan»: карточки ITP (заказов). Полоса слева: янтарь — нужно ваше действие, серебро — закрыт.
+   Ход — рамки как в «Отгрузке». Создать ITP — маркетинг / РП (право itp.edit). Пояснения — docs/11_manual («ITP»). #}
+{% from "_cards.html" import mini, search_bar, search_script %}
+{% block title %}Заказы · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Управление заказами</h1><span class="mu">карточки заказов: ITP, команда, изделия, плановые даты, Progress report</span>
+  {% if can_create %}<details class="itp-new"><summary class="btn">＋ Новый заказ</summary>
+    <form method="post" action="{{ url_for('itp.create') }}" class="itp-new-f">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="pll-q"><span class="pll-lb">№ заказа <span class="mu">— как в маршрутках: 26120</span></span><input type="text" name="number" maxlength="50" required placeholder="26120"></label>
+      <label class="pll-q"><span class="pll-lb">№ PO заказчика</span><input type="text" name="po" maxlength="80"></label>
+      <label class="pll-q"><span class="pll-lb">№ договора</span><input type="text" name="contract_no" maxlength="80"></label>
+      <label class="pll-q"><span class="pll-lb">Поставка по договору</span><input type="date" name="contract_date"></label>
+      <label class="pll-q"><span class="pll-lb">Оборудование / изделие</span><input type="text" name="title" maxlength="300"></label>
+      <label class="pll-q"><span class="pll-lb">Заказчик</span><input type="text" name="customer" maxlength="200"></label>
+      <label class="pll-q"><span class="pll-lb">Лист Progress report</span><select name="cust_kind">{% for k, t in customers %}<option value="{{ k }}">{{ t }}</option>{% endfor %}</select></label>
+      <input type="hidden" name="finish_form" value="1">
+      <label class="pll-q"><span class="pll-lb">Покраска по договору</span><select name="paint"><option value="0">нет</option><option value="1">да (сторонняя)</option></select></label>
+      <label class="pll-q"><span class="pll-lb">Горячее цинкование</span><select name="galv"><option value="0">нет</option><option value="1">да</option></select></label>
+      <label class="pll-q"><span class="pll-lb">ITP</span><select name="itp_needed"><option value="1">ITP нужен</option><option value="0">ITP не нужен</option></select></label>
+      <button class="btn">Открыть заказ</button>
+    </form></details>{% endif %}
+</div>
+<div class="stat-pills">
+  <a class="sp-i{{ ' on' if f == 'work' }}" href="{{ url_for('itp.index') }}"><b>{{ n.work }}</b> в работе</a>
+  <a class="sp-i{{ ' on' if f == 'todo' }}{{ ' hot' if n.todo }}" href="{{ url_for('itp.index', f='todo') }}"><b>{{ n.todo }}</b> нужно ваше действие</a>
+  <a class="sp-i{{ ' on' if f == 'closed' }}" href="{{ url_for('itp.index', f='closed') }}"><b>{{ n.closed }}</b> выполнено (архив)</a>
+</div>
+{% if rows %}
+<div class="ord-bar"><input type="search" class="ofind" placeholder="Найти: № заказа, оборудование, заказчик, изделие" aria-label="Поиск ITP"></div>
+{% for r in rows %}{% set i = r.itp %}
+<section class="ocard{{ ' st-act' if r.todo and not r.bom_arch }}{{ ' st-idle' if i.closed_at or r.bom_arch }}" id="i-{{ i.id }}"
+         data-s="{{ (i.number ~ ' ' ~ (i.title or '') ~ ' ' ~ (i.customer or '') ~ ' ' ~ (r.projects|map(attribute='number')|join(' ')))|lower }}">
+  <div class="ocard-top">
+    <div class="ocard-name">
+      <a href="{{ url_for('itp.view', itp_id=i.id) }}"><b>Заказ {{ i.number }}</b></a>
+      <span class="oname">{{ i.title }}</span> <span class="mu">{{ i.customer }}</span>
+      {% if r.bom_arch %}<span class="chip s-i" title="Шаблон заказа от загрузки BOM; BOM в вашем архиве — заказ видите только вы. «Вернуть из архива» на странице BOM — заказ снова виден всем">BOM в архиве — видите только вы</span>
+      {% elif r.todo %}<span class="chip s-p">ваше действие: {{ r.next }}</span>
+      {% elif r.next %}<span class="chip s-w">{{ r.next }}</span>{% elif not i.closed_at %}<span class="chip s-d">цепочка пройдена</span>{% endif %}
+      {% if r.c.ncr %}<span class="chip s-l">NCR: {{ r.c.ncr }}</span>{% endif %}
+    </div>
+    <span class="itp-hd-act">
+    <a class="btn sec bsm" href="{{ url_for('itp.export_zip', itp_id=i.id) }}" title="Весь заказ одним архивом: Excel изделий, маршрутки с плавками, ITP, Progress report, NDT, PDF протоколов ОТК">⬇ Выгрузить</a>
+    <a class="btn sec bsm" href="{{ url_for('itp.view', itp_id=i.id) }}">Открыть</a></span>
+  </div>
+  <div class="ocard-prog">
+    {% if r.itp.skip %}<div class="mini"><span>ITP</span><em class="mu">не нужен</em></div>{% else %}{{ mini('Пункты ITP закрыты', [r.c.ok + r.c.na, r.c.total], 'Пункты контроля: принято или не применимо') }}{% endif %}
+    {% if r.itp.wps_skip %}<div class="mini" title="Отмечено «WPS не нужен» — бригада видит сборки без журнала WPS"><span>Журнал WPS</span><em class="mu">не нужен</em></div>{# 25.11.2026, pict 45 #}
+    {% else %}{{ mini('Журнал WPS готов', [r.ready, r.projects|length], 'Части проекта с отметкой «Журнал WPS готов»') }}{% endif %}
+    <div class="mini" title="Маршрутные карты (части проекта), привязанные к ITP"><span>Маршрутные карты</span><em>{% for p in r.projects %}{{ p.number }}{{ ', ' if not loop.last }}{% else %}<span class="mu">не загружены</span>{% endfor %}</em></div>
+  </div>
+</section>
+{% endfor %}
+{{ search_script() }}
+{% else %}
+<div class="tw"><div class="empty">{% if f == 'todo' %}Сейчас от вас ничего не ждут.{% elif f == 'closed' %}Закрытых заказов нет.{% else %}Заказов пока нет{% if can_create %} — нажмите «＋ Новый заказ»{% endif %}.{% endif %}</div></div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,147 @@
+{% extends "layout.html" %}
+{# «Заказы в работе» для руководителя производства: карточки без прокрутки вбок, сохранение без кнопки
+   («Применить» не нужно): выбрал слесаря или срок — сохранено; комментарий — при выходе из поля. #}
+{% from "_ui.html" import bar %}
+{% from "_fields.html" import cf_head, cf_cells with context %}
+{% block title %}Изделия в работе · APL Production{% endblock %}
+{% block content %}
+{% set show_b, show_d, show_c = can_view('orders', 'brigade'), can_view('orders', 'deadline'), can_view('orders', 'comment') %}
+{% set edit_b, edit_d, edit_c = can_edit('orders', 'brigade'), can_edit('orders', 'deadline'), can_edit('orders', 'comment') %}
+<div class="ord-head">
+  <h1>Изделия в работе</h1><span class="mu">части заказов (маршрутные карты), выданные в производство</span>
+  <a class="fl" href="{{ url_for('prod.orders_export') }}" title="Скачать список изделий в работе в Excel">⬇ Excel</a>
+</div>
+{% if edit_b and not fitters %}
+<div class="note">Нет слесарей-сборщиков — назначать некого. Попросите IT добавить сотрудников в «{{ fitter_dept }}».</div>
+{% endif %}
+
+{% if rows %}
+{% set no_brig = rows|rejectattr('brigade')|list|length %}
+{% set late = namespace(n=0) %}{% for r in rows %}{% if r.deadline and r.deadline < today and r.asm[0] < r.asm[1] %}{% set late.n = late.n + 1 %}{% endif %}{% endfor %}
+{% macro mini(label, a, tip='') -%}
+  <div class="mini" title="{{ tip or label }}: {{ a[0] }} из {{ a[1] }}">
+    <span>{{ label }}</span>
+    {% if a[1] %}<i><b style="width:{{ (a[0] * 100 / a[1])|round|int }}%"></b></i><em>{{ a[0] }}/{{ a[1] }}</em>
+    {% else %}<em class="mu">—</em>{% endif %}
+  </div>
+{%- endmacro %}
+<div class="ord-bar">
+  <input type="search" class="ofind" placeholder="Найти: номер заказа, изделие" aria-label="Найти изделие">
+  <div class="seg">
+    <button type="button" class="fl on" data-of="all">Все ({{ rows|length }})</button>
+    {% if show_b %}<button type="button" class="fl" data-of="nobrig">Без бригады ({{ no_brig }})</button>{% endif %}
+    <button type="button" class="fl" data-of="late">Срок прошёл ({{ late.n }})</button>
+  </div>
+</div>
+
+<div class="olist">
+{% for g in groups %}
+<div class="ogroup">
+<div class="og-head"><a href="{{ url_for('ord.card', base=g.base) }}" class="og-n">Заказ {{ g.base }}</a>
+  {% for i in g.itps.values() %}<span class="chip s-i">ITP {{ i.number }}{{ ' · пустой' if i.empty and not i.empty.not_needed_at }}{{ ' · не нужен' if i.empty and i.empty.not_needed_at }}</span>{% endfor %}
+  {% if g.no_itp %}<span class="chip s-l" title="Изделия заказа без ITP">ITP не привязан{{ ': ' ~ g.no_itp if g.rows|length > 1 }}</span>{% endif %}
+  <span class="mu sm">изделий: {{ g.rows|length }}</span></div>
+{% for r in g.rows|sort(attribute='deadline_key')|sort(attribute='has_brigade') %}{% set p = r.project %}{% set pr = r.products[0] %}{% set fid = 'of-' ~ p.id %}
+{% set overdue = r.deadline and r.deadline < today and r.asm[0] < r.asm[1] %}
+<section class="ocard{{ ' st-late' if overdue else (' st-act' if show_b and not r.brigade else '') }}{{ ' hl' if request.args.get('saved')|int == p.id }}" id="o-{{ p.id }}"
+         data-s="{{ (p.number ~ ' ' ~ (r.products|map(attribute='name')|join(' ')) ~ ' ' ~ (pr.partner or ''))|lower }}"
+         data-nobrig="{{ 1 if not r.brigade else 0 }}" data-late="{{ 1 if overdue else 0 }}">
+  <form id="{{ fid }}" method="post" action="{{ url_for('prod.order_save', project_id=p.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  </form>
+  <div class="ocard-top">
+    <div class="ocard-name">
+      <a href="{{ url_for('main.project', project_id=p.id) }}"><b>{{ p.number }}</b></a>
+      {% if not p.itp_link and g.rows|length > 1 %}<span class="chip s-l">без ITP</span>{% endif %}
+      <span class="oname">{% for x in r.products %}{{ x.name or x.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+      <span class="mu">{{ pr.partner }}</span>
+    </div>
+    <div class="ocard-prog">
+      {% if r.stations %}
+      <details class="stn-d"><summary title="Щёлкните — работы по участкам">{{ mini('Заготовка ▾', r.blank, 'Детали, прошедшие все работы заготовительного участка') }}</summary>
+        <div class="stn">{% for code, d, tot in r.stations %}<span title="{{ code }}: сделано {{ d }} из {{ tot }}">{{ code }} {{ d }}/{{ tot }}</span>{% endfor %}</div>
+      </details>
+      {% else %}{{ mini('Заготовка', r.blank, 'Детали, прошедшие все работы заготовительного участка') }}{% endif %}
+      {{ mini('Детали ВК', r.coop, 'Детали внешней кооперации, прошедшие входной контроль') }}
+      {{ mini('Сборки', r.asm, 'Сборки (СБО) готовы') }}
+      {{ mini('Проверка ОТК', r.otk, 'Позиции журнала предъявления: проверка пройдена') }}
+      {% if r.notes %}{% set filled = r.notes|selectattr('text')|list|length %}
+      <details class="stn-d"><summary title="Щёлкните — комментарии">{{ mini('Комментарии ▾', [filled, r.notes|length], 'Заполненные комментарии') }}</summary>
+        <div class="stn notes-list">{% for n in r.notes %}<div title="{{ n.text or 'нет комментария' }}">{{ n.label }}
+          <b class="{{ 'yes' if n.text else 'no' }}">{{ '+' if n.text else '−' }}</b></div>{% endfor %}</div>
+      </details>{% endif %}
+    </div>
+  </div>
+  <div class="ocard-body">
+    {% if show_b %}
+    <div class="ofield brig"><label>Бригада</label>
+      {% for u in r.brigade %}
+        <span class="person">{{ u.display_name }}{% if edit_b %}<button form="{{ fid }}" name="remove" value="{{ u.id }}"
+           class="x" title="Убрать {{ u.display_name }} из бригады" aria-label="Убрать {{ u.display_name }}">✕</button>{% endif %}</span>
+      {% else %}<span class="chip s-l">не назначена</span>{% endfor %}
+      {% if edit_b %}{% set free = fitters|reject('in', r.brigade)|list %}{% if free %}
+        <select form="{{ fid }}" name="add_fitter" onchange="this.form.submit()" aria-label="Добавить слесаря в бригаду заказа {{ p.number }}">
+          <option value="">+ добавить слесаря…</option>
+          {% for f in free %}<option value="{{ f.id }}">{{ f.display_name }}</option>{% endfor %}
+        </select>{% endif %}{% endif %}
+    </div>
+    {% endif %}
+    {% if show_d %}
+    <div class="ofield"><label for="d-{{ p.id }}">Срок</label>
+      {% if edit_d %}<input type="date" id="d-{{ p.id }}" form="{{ fid }}" name="deadline" value="{{ r.deadline.isoformat() if r.deadline else '' }}"
+             onchange="this.form.submit()" aria-label="Срок изготовления {{ p.number }}">
+      {% elif r.deadline %}<b>{{ r.deadline.strftime('%d.%m.%Y') }}</b>{% else %}<span class="mu">не задан</span>{% endif %}
+      {% if overdue %}<span class="chip s-l">срок прошёл</span>{% elif not r.deadline and pr.ship_date %}<span class="hint">отгрузка {{ pr.ship_date }}</span>{% endif %}
+    </div>
+    {% endif %}
+    {% if edit_c %}
+    <div class="ofield cmt"><label for="c-{{ p.id }}">Комментарий</label>
+      {% if edit_c %}<input type="text" id="c-{{ p.id }}" form="{{ fid }}" name="comment" maxlength="1000" value="{{ r.comment }}"
+             placeholder="Написать…" title="{{ r.comment }}" onchange="this.form.submit()" aria-label="Комментарий к заказу {{ p.number }}">
+      {% else %}<span title="{{ r.comment }}">{{ r.comment or '—' }}</span>{% endif %}
+    </div>
+    {% endif %}
+    {% for n in r.notes|selectattr('edit')|rejectattr('key', 'equalto', 'comment') %}
+    <form method="post" action="{{ n.url }}" class="ofield cmt">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="n-{{ n.key }}-{{ p.id }}">Комментарий: {{ n.label|lower }}</label>
+      <input type="text" id="n-{{ n.key }}-{{ p.id }}" name="text" maxlength="1000" value="{{ n.text }}" placeholder="Написать…"
+             title="{{ n.text }}" onchange="this.form.submit()" aria-label="Комментарий ({{ n.label }}) к заказу {{ p.number }}">
+    </form>
+    {% endfor %}
+  </div>
+  {% if cfields %}<table class="ocf"><thead><tr>{{ cf_head(cfields) }}</tr></thead><tbody><tr>{{ cf_cells('orders', cfields, cvals, p.id) }}</tr></tbody></table>{% endif %}
+</section>
+{% endfor %}
+</div>
+{% endfor %}
+<div class="empty" id="o-none" hidden>Ничего не найдено.</div>
+</div>
+<script>
+/* поиск по номеру / изделию и быстрые фильтры — без перезагрузки страницы */
+(function () {
+  var cards = document.querySelectorAll(".ocard"), q = document.querySelector(".ofind"), mode = "all";
+  function apply() {
+    var s = q.value.trim().toLowerCase(), shown = 0;
+    cards.forEach(function (c) {
+      var ok = (!s || c.dataset.s.indexOf(s) >= 0) && (mode === "all" || c.dataset[mode] === "1");
+      c.hidden = !ok; shown += ok;
+    });
+    document.querySelectorAll(".ogroup").forEach(function (g) { g.hidden = !g.querySelector(".ocard:not([hidden])"); });
+    document.getElementById("o-none").hidden = shown > 0;
+  }
+  q.oninput = apply;
+  document.querySelectorAll("[data-of]").forEach(function (b) {
+    b.onclick = function () {
+      mode = b.dataset.of;
+      document.querySelectorAll("[data-of]").forEach(function (x) { x.classList.toggle("on", x === b); });
+      apply();
+    };
+  });
+})();
+</script>
+{% else %}
+  <div class="tw"><div class="empty">Изделий в работе нет. Они появятся здесь после «Чертежи выданы в производство».</div></div>
+{% endif %}
+{% if waiting %}{% from "_waiting.html" import waiting_block %}{{ waiting_block(waiting, 'Ждут выдачи в производство') }}{% endif %}
+{% endblock %}

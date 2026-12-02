@@ -1,0 +1,63 @@
+{% extends "layout.html" %}
+{# «Металл в производстве» (мастер): лист, трубы и профиль (швеллер, уголок…), пруток запущенных проектов — нужно,
+   ушло в резку, осталось. Остаток уменьшается, когда участок отмечает позиции вырезанными (по весу позиций). #}
+{% block title %}Металл в производстве · APL Production{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Металл в производстве</h1></div>
+{% macro bar(total, left) -%}
+  {% set used = total - left %}{% set pct = ((used * 100 / total)|round|int) if total else 0 %}
+  <i class="mbar" title="ушло в резку {{ pct }}%"><b style="width:{{ pct }}%"></b></i>
+{%- endmacro %}
+
+{% if data %}
+<p class="mu" style="margin:0 0 10px">Запущенные проекты: {% for p in data.projects %}<a href="{{ url_for('main.project', project_id=p.id) }}">{{ p.number }}</a>{{ ', ' if not loop.last }}{% endfor %}.
+  Остаток уменьшается, когда участок отмечает детали вырезанными.</p>
+<div class="mat-tiles">
+  {% for g in data.groups %}{% if g.main %}{% set total, left, u = g.main %}
+  <div class="lvt" style="--lc:var(--lv{{ g.lv }})"><span>{{ g.group }}</span><b>{{ left|amt }} {{ u }}</b>
+    <em>осталось из {{ total|amt }} {{ u }}</em>{{ bar(total, left) }}</div>
+  {% endif %}{% endfor %}
+</div>
+
+<div class="ord-bar"><input type="search" class="ofind" data-mfind placeholder="Найти: код или наименование материала" aria-label="Найти материал"></div>
+{% for g in data.groups %}
+<details class="mgrp" style="--lc:var(--lv{{ g.lv }})">
+  <summary><b>{{ g.group }}</b><span class="mu">позиций: {{ g.mats|length }}</span>
+    <span class="mtot">{% for u, v in g.left.items() %}осталось {{ v|amt }} из {{ g.total[u]|amt }} {{ u }}{{ ' · ' if not loop.last }}{% endfor %}</span></summary>
+  <div class="tw"><table class="mtab">
+    <thead><tr><th>Материал</th><th class="r">Нужно</th><th class="r">Осталось</th><th></th><th>По проектам</th></tr></thead>
+    <tbody>
+    {% for it in g.mats %}
+      <tr data-s="{{ (it.code ~ ' ' ~ it.name)|lower }}">
+        <td><b>{{ it.code }}</b><div class="mu">{{ it.name }}</div></td>
+        <td class="r nowrap">{{ it.total|amt }} {{ it.unit }}</td>
+        <td class="r nowrap"><b>{{ it.left|amt }} {{ it.unit }}</b></td>
+        <td style="min-width:90px">{{ bar(it.total, it.left) }}{% if not it.linked %}<div class="mu" title="Нет позиций с этим «Наименованием мат.» в маршруте — остаток не уменьшается">без деталей</div>{% endif %}</td>
+        <td class="mu">{% for num, tot, lft in it.projects %}{{ num }}: {{ lft|amt }} из {{ tot|amt }}{{ '; ' if not loop.last }}{% endfor %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</details>
+{% endfor %}
+<div class="empty" id="m-none" hidden>Ничего не найдено.</div>
+<script>
+(function () {  /* поиск материала: остаются подходящие строки, их группы раскрываются */
+  var inp = document.querySelector("[data-mfind]");
+  if (!inp) return;
+  inp.oninput = function () {
+    var q = inp.value.trim().toLowerCase(), any = false;
+    document.querySelectorAll("details.mgrp").forEach(function (d) {
+      var n = 0;
+      d.querySelectorAll("tbody tr").forEach(function (r) { var ok = !q || r.dataset.s.indexOf(q) >= 0; r.hidden = !ok; n += ok; });
+      d.hidden = q && !n; if (q) d.open = n > 0; any = any || n > 0;
+    });
+    document.getElementById("m-none").hidden = !q || any;
+  };
+})();
+</script>
+{% else %}
+<div class="tw"><div class="empty">Пока нечего показать: нет запущенных в производство проектов с загруженными «Итогами по материалам».
+  Технолог загружает их кнопкой «⬆ Материалы» на странице проекта, мастер запускает проект в «Запуске в производство».</div></div>
+{% endif %}
+{% endblock %}

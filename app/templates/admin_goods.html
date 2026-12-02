@@ -1,0 +1,40 @@
+{% extends "layout.html" %}
+{# «Справочник товаров» (IT): «Кодировка товаров» из учётной системы — коды, наименования, группы. По нему материалы
+   проектов получают группу и сверяются коды. #}
+{% block title %}Справочник товаров · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head">
+  <h1>Справочник товаров</h1>
+  <form method="post" action="{{ url_for('admin.goods_import') }}" enctype="multipart/form-data" class="inl">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="btn sec bsm" title="Excel «Кодировка товаров» из учётной системы: Код, Наименование, Ед., Код группы, Тип, Вес нетто">↑ Загрузить файл
+      <input type="file" name="file" accept=".xlsx" hidden onchange="this.form.submit()"></label>
+  </form>
+</div>
+<div class="stat-pills">
+  <span class="sp-i"><b>{{ stats.total }}</b> товаров</span>
+  {% if stats.off %}<span class="sp-i"><b>{{ stats.off }}</b> неактивны (нет в последнем файле)</span>{% endif %}
+  {% if stats.last %}<span class="sp-i">обновлён <b>{{ (stats.last.updated_at|dt).split(' ')[0] }}</b></span>{% endif %}
+</div>
+{% if not stats.total %}
+<div class="tw"><div class="empty">Справочник ещё не загружен. «↑ Загрузить файл» — Excel «Кодировка товаров» из учётной системы.</div></div>
+{% else %}
+<form method="get" class="ord-bar">
+  <input type="search" name="q" value="{{ q }}" class="ofind" placeholder="Найти товар: код или наименование" aria-label="Найти товар" autofocus>
+  <button class="btn sec bsm">Найти</button>
+</form>
+{% if q %}
+<div class="tw"><table class="lz sheet">
+  <thead><tr><th>Код</th><th>Наименование</th><th>Ед.</th><th>Код группы</th><th>Тип</th><th class="r">Вес нетто</th></tr></thead>
+  <tbody>
+  {% for g in found %}
+    <tr{% if not g.active %} class="mu"{% endif %}><td class="nowrap"><b>{{ g.code }}</b></td><td>{{ g.name }}</td><td>{{ g.unit }}</td>
+      <td>{{ g.group_code }}</td><td class="mu">{{ g.gtype }}</td><td class="r">{{ g.weight|amt if g.weight is not none else '' }}</td></tr>
+  {% else %}<tr><td colspan="6" class="empty">Ничего не найдено.</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+{% if found|length == 100 %}<p class="mu">Показаны первые 100 — уточните поиск.</p>{% endif %}
+{% endif %}
+{% endif %}
+{% endblock %}

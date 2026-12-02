@@ -1,0 +1,14 @@
+.env
+instance/backups/
+*.log
+__pycache__/
+*.pyc
+.pytest_cache/
+venv/
+.venv/
+
+# react-копия: база и загрузки не хранятся в git
+instance/*
+!instance/.gitkeep
+node_modules/
+dist/

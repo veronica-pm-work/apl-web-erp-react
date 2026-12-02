@@ -1,0 +1,51 @@
+{# Материалы (итоги по материалам): плитки итогов и группы по коду — каждая сворачивается; цвет группы — палитра
+   уровней маршрутки (--lv1…). with_projects — у позиции видно, сколько на какой проект (мастер, сумма запущенных). #}
+{% macro totals(t) -%}{% for u, v in t.items() %}{{ v|amt }} {{ u }}{{ ' · ' if not loop.last }}{% endfor %}{%- endmacro %}
+
+{% macro tiles(groups) -%}
+<div class="mat-tiles">
+  {% for g in groups %}{% if g.main %}<div class="lvt" style="--lc:var(--lv{{ g.lv }})"><b>{{ g.main[0]|amt }} {{ g.main[1] }}</b><span>{{ g.group }}</span></div>{% endif %}{% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro groups_list(groups, box_id, with_projects=false) -%}
+<div class="ord-bar">
+  <input type="search" class="ofind" data-matfind="{{ box_id }}" placeholder="Найти материал: код или наименование" aria-label="Найти материал">
+</div>
+<div id="{{ box_id }}">
+{% for g in groups %}
+<details class="mgrp" style="--lc:var(--lv{{ g.lv }})">
+  <summary><b>{{ g.group }}</b><span class="mu">позиций: {{ g.n }}</span><span class="mtot">{{ totals(g.totals) }}</span></summary>
+  <div class="tw"><table class="mtab">
+    <thead><tr><th>Код</th><th>Наименование</th><th class="r">Количество</th>{% if with_projects %}<th>Проекты</th>{% else %}<th>Атрибут</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for it in g.mats %}
+      <tr data-s="{{ (it.code ~ ' ' ~ it.name ~ ' ' ~ it.attr)|lower }}">
+        <td class="nowrap">{{ it.code }}</td><td>{{ it.name }}</td>
+        <td class="r nowrap"><b>{{ totals(it.totals) }}</b></td>
+        {% if with_projects %}<td class="mu">{% for num, t in it.projects|dictsort %}{{ num }}: {{ totals(t) }}{{ '; ' if not loop.last }}{% endfor %}</td>
+        {% else %}<td class="mu">{{ it.attr }}</td>{% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</details>
+{% endfor %}
+<div class="empty" data-matnone hidden>Ничего не найдено.</div>
+</div>
+<script>
+(function () {  /* поиск материала: остаются подходящие строки, их группы раскрываются */
+  var inp = document.querySelector('[data-matfind="{{ box_id }}"]'), box = document.getElementById("{{ box_id }}");
+  if (!inp) return;
+  inp.oninput = function () {
+    var q = inp.value.trim().toLowerCase(), any = false;
+    box.querySelectorAll("details.mgrp").forEach(function (d) {
+      var n = 0;
+      d.querySelectorAll("tbody tr").forEach(function (r) { var ok = !q || r.dataset.s.indexOf(q) >= 0; r.hidden = !ok; n += ok; });
+      d.hidden = q && !n; if (q) d.open = n > 0; any = any || n > 0;
+    });
+    box.querySelector("[data-matnone]").hidden = !q || any;
+  };
+})();
+</script>
+{%- endmacro %}

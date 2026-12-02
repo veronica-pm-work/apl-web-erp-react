@@ -1,0 +1,67 @@
+{# Общие элементы карточек (Сводная, Загрузка проекта): мини-полоса «сделано / всего». #}
+{% macro mini(label, a, tip='') -%}
+  <div class="mini{{ ' ok' if a[1] and a[0] >= a[1] }}" title="{{ tip or label }}: {{ a[0] }} из {{ a[1] }}">
+    <span>{{ label }}</span>
+    {% if a[1] %}<i><b style="width:{{ (a[0] * 100 / a[1])|round|int }}%"></b></i><em>{{ a[0] }} из {{ a[1] }}</em>
+    {% else %}<i></i><em class="mu">—</em>{% endif %}
+  </div>
+{%- endmacro %}
+
+{% macro progress(r) -%}
+  <div class="ocard-prog">
+    {% if r.stations %}
+    <details class="stn-d"><summary title="Щёлкните — работы по участкам">{{ mini('Заготовка ▾', r.blank, 'Детали, прошедшие все работы заготовительного участка') }}</summary>
+      <div class="stn">{% for code, d, tot in r.stations %}<span title="{{ code }}: сделано {{ d }} из {{ tot }}">{{ code }} {{ d }}/{{ tot }}</span>{% endfor %}</div>
+    </details>
+    {% else %}{{ mini('Заготовка', r.blank) }}{% endif %}
+    {{ mini('Детали ВК', r.coop, 'Детали внешней кооперации, прошедшие входной контроль') }}
+    {{ mini('Сборки', r.asm, 'Сборки (СБО) готовы') }}
+    {{ mini('Проверка ОТК', r.otk, 'Позиции журнала предъявления: проверка пройдена') }}
+    {{ mini('Все работы', r.work, 'Все работы маршрута выполнены') }}
+  </div>
+{%- endmacro %}
+
+{% macro search_bar(placeholder, buttons, small=false) -%}
+<div class="ord-bar">
+  <input type="search" class="ofind" placeholder="{{ placeholder }}" aria-label="{{ placeholder }}">
+  <div class="seg{{ ' small' if small }}">{% for key, label, n in buttons %}<button type="button" class="fl{{ ' on' if loop.first }}" data-of="{{ key }}">{{ label }}{% if n is not none %} ({{ n }}){% endif %}</button>{% endfor %}</div>
+</div>
+{%- endmacro %}
+
+{% macro search_script() -%}
+<div class="empty" id="o-none" hidden>Ничего не найдено.</div>
+<script>
+/* поиск и быстрые фильтры карточек — без перезагрузки страницы; пустые группы заказов скрываются */
+(function () {
+  var cards = document.querySelectorAll(".ocard[data-s]"), q = document.querySelector(".ofind"), mode = "all";
+  if (!q) return;
+  function apply() {
+    var s = q.value.trim().toLowerCase(), shown = 0;
+    cards.forEach(function (c) {
+      var byName = !s || c.dataset.s.indexOf(s) >= 0, byDrw = !!s && !!c.dataset.d && c.dataset.d.indexOf(s) >= 0;
+      var ok = (byName || byDrw) && (mode === "all" || c.dataset[mode] === "1");
+      c.hidden = !ok; shown += ok;
+      var f = c.querySelector(".found");
+      if (f) f.hidden = !(ok && byDrw && !byName);
+      var a = c.querySelector(".ocard-name a");
+      if (a && c.dataset.href) a.href = c.dataset.href + (byDrw && !byName ? "?find=" + encodeURIComponent(s) + "#sostav" : "");
+    });
+    document.querySelectorAll(".ogroup").forEach(function (g) { g.hidden = !g.querySelector(".ocard:not([hidden])"); });
+    document.getElementById("o-none").hidden = shown > 0;
+  }
+  q.oninput = apply;
+  q.onkeydown = function (e) {  /* Enter: если осталась одна карточка — открыть её */
+    if (e.key !== "Enter") return;
+    var vis = [].filter.call(cards, function (c) { return !c.hidden; });
+    if (vis.length === 1) { var a = vis[0].querySelector(".ocard-name a"); if (a) location.href = a.href; }
+  };
+  document.querySelectorAll("[data-of]").forEach(function (b) {
+    b.onclick = function () {
+      mode = b.dataset.of;
+      document.querySelectorAll("[data-of]").forEach(function (x) { x.classList.toggle("on", x === b); });
+      apply();
+    };
+  });
+})();
+</script>
+{%- endmacro %}

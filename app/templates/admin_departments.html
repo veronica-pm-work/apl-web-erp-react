@@ -1,0 +1,177 @@
+{% extends "layout.html" %}
+{# «Отделы» (IT), как «Права доступа»: слева — отделы (люди · роли · подгруппы, ⚠ — что-то требует внимания;
+   поиск по отделу и по человеку), справа — выбранный отдел ТОЛЬКО ДЛЯ ЧТЕНИЯ: заголовок, плашки, подсказки,
+   «Роли и люди» (руководитель первым, базовая «Сотрудник» последней), «Подгруппы» плитками. Правка — по кнопкам:
+   ✎ переименовать, ↑ ↓ порядок, ⋯ удалить, «＋ Роль», «＋ Подгруппа», ✎ у роли / подгруппы.
+   Как пользоваться — docs/11_manual, раздел 9.1 «Отделы». #}
+{% block title %}Отделы · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% macro pl(n, one, few, many) -%}{{ n }} {{ one if n % 10 == 1 and n % 100 != 11 else (few if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else many) }}{%- endmacro %}
+{% macro av(u) -%}
+  <a class="person dp-p" href="{{ url_for('admin.user_edit', user_id=u.id) }}" title="{{ u.username }}{{ ' · ' ~ u.position if u.position }}{{ ' · ' ~ u.subgroup.name if u.subgroup }}">
+    <i class="dp-av" aria-hidden="true">{{ ((u.full_name or u.username).split()|map('first')|join|upper)[:2] }}</i>{{ u.full_name or u.username }}</a>
+{%- endmacro %}
+
+<div class="ord-head"><h1>Отделы</h1><span class="mu">отдел → роли → подгруппы · {{ depts|length }} отделов</span>
+  <details class="dp-new">
+    <summary class="btn bsm">＋ Отдел</summary>
+    <form method="post" action="{{ url_for('admin.department_add') }}" class="adm-add dp-pop">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="text" name="name" maxlength="100" placeholder="Название, напр. Покрасочный участок" required aria-label="Новый отдел">
+      <button class="btn bsm">Добавить</button>
+    </form>
+  </details>
+</div>
+
+<div class="rg">
+  {# ---------- список отделов ---------- #}
+  <nav class="rg-depts" aria-label="Отделы">
+    <input type="search" class="ofind" id="dp-q" placeholder="Найти отдел или человека" aria-label="Найти отдел или человека">
+    {% for d in depts %}{% set i = info[d.code] %}
+      <a class="rg-d{{ ' on' if d.code == sel }}" href="{{ url_for('admin.departments', d=d.code) }}"
+         data-s="{{ (d.name ~ ' ' ~ i.people|map(attribute='full_name')|join(' ') ~ ' ' ~ i.people|map(attribute='username')|join(' '))|lower }}">
+        <b>{{ d.name }}{% if i.warn %} <span class="dp-warn" title="Требует внимания">⚠</span>{% endif %}</b>
+        <span class="mu sm">{{ i.people|length }} чел · {{ i.roles|length + 1 }} рол.{% if i.sgs %} · {{ i.sgs|length }} подгр.{% endif %}</span>
+      </a>
+    {% endfor %}
+    <div class="mu sm" id="dp-none" hidden>Ничего не найдено.</div>
+  </nav>
+
+  {# ---------- выбранный отдел ---------- #}
+  {% if dept %}{% set i = info[dept.code] %}
+  <section class="rg-main dp-main">
+    <div class="rg-head dp-head">
+      <div class="dp-title">
+        <h2>{{ dept.name }}</h2>
+        {% if i.system %}<span class="xc" title="На этот отдел завязаны действия в программе — переименовать можно, удалить нельзя">системный</span>{% endif %}
+        <span class="dp-tools">
+          <details class="dp-new"><summary class="lc-undo" title="Переименовать отдел">✎ переименовать</summary>
+            <form method="post" action="{{ url_for('admin.department_save', dept_id=dept.id) }}" class="adm-add dp-pop">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="sort_order" value="{{ dept.sort_order }}">
+              <input type="text" name="name" value="{{ dept.name }}" maxlength="100" required aria-label="Название отдела">
+              <button class="btn bsm">Сохранить</button></form></details>
+          {% for dir, sym, t in (('up', '↑', 'Выше в списке'), ('down', '↓', 'Ниже в списке')) %}
+          <form method="post" action="{{ url_for('admin.department_move', dept_id=dept.id) }}" class="inl">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="dir" value="{{ dir }}">
+            <button class="lc-undo dp-mv" title="{{ t }}" aria-label="{{ t }}">{{ sym }}</button></form>{% endfor %}
+          {% if i.can_delete %}
+          <form method="post" action="{{ url_for('admin.department_delete', dept_id=dept.id) }}" class="inl"
+                onsubmit="return confirm('Удалить отдел «{{ dept.name }}»{{ ' и его роли' if i.roles }}?')">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="lc-undo dgt">удалить отдел</button></form>
+          {% endif %}
+        </span>
+      </div>
+      <div class="stat-pills">
+        <span class="sp-i"><b>{{ i.people|length }}</b> {{ pl(i.people|length, "человек", "человека", "человек")|replace(i.people|length|string ~ " ", "") }}</span>
+        <span class="sp-i"><b>{{ i.roles|length + 1 }}</b> {{ pl(i.roles|length + 1, "роль", "роли", "ролей")|replace((i.roles|length + 1)|string ~ " ", "") }}</span>
+        <span class="sp-i"><b>{{ i.sgs|length }}</b> {{ pl(i.sgs|length, "подгруппа", "подгруппы", "подгрупп")|replace(i.sgs|length|string ~ " ", "") }}</span>
+        <span class="sp-i" title="Сколько работ отмечает этот отдел (и его роли) — «Операции и отделы»"><b>{{ i.ops }}</b> {{ pl(i.ops, "операция", "операции", "операций")|replace(i.ops|string ~ " ", "") }}</span>
+      </div>
+      {% for w in i.warn %}<div class="sheet-req dp-w">⚠ {{ w }}</div>{% endfor %}
+      {% for n in i.note %}<div class="mu sm dp-n">ⓘ {{ n }}</div>{% endfor %}
+    </div>
+
+    {# ---- роли ---- #}
+    <div class="dp-sec">
+      <div class="dp-sh"><h3>Роли и люди</h3><span class="mu sm">у каждой роли свои закладки и права на колонки</span>
+        {% if dept.code != 'it' %}
+        <details class="dp-new"><summary class="btn sec bsm">＋ Роль</summary>
+          <form method="post" action="{{ url_for('admin.role_add', code=dept.code) }}" class="adm-add dp-pop">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% set has_head = i.roles|selectattr('is_head')|list %}
+            <input type="text" name="name" maxlength="60" required placeholder="{{ 'Сотрудник 2' if has_head else 'Руководитель' }}" aria-label="Название роли">
+            {% if not has_head %}<label class="chk sm"><input type="checkbox" name="head" value="1"> руководитель</label>{% endif %}
+            <button class="btn bsm">Добавить</button>
+          </form></details>{% endif %}
+      </div>
+      <div class="dp-roles">
+        {% for r in i.roles %}{% set rp = i.by_role.get(r.code, []) %}
+        <div class="dp-role{{ ' dp-head-role' if r.is_head }}">
+          <div class="dp-rn"><b>{{ '★ ' if r.is_head }}{{ r.name }}</b>
+            <span class="mu sm">{{ rp|length }} чел.</span>
+            <span class="dp-ra">
+              <a class="lc-undo" href="{{ url_for('admin.rights', dept=r.code) }}">закладки →</a>
+              <details class="dp-new"><summary class="lc-undo" title="Переименовать роль">✎</summary>
+                <form method="post" action="{{ url_for('admin.role_save', code=r.code) }}" class="adm-add dp-pop">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="text" name="name" value="{{ r.name }}" maxlength="60" required aria-label="Название роли">
+                  <button class="btn bsm">Сохранить</button></form></details>
+              {% if not rp and not ops.get(r.code) and r.code not in ('lead', 'techhead') %}
+              <form method="post" action="{{ url_for('admin.role_delete', code=r.code) }}" class="inl" onsubmit="return confirm('Удалить роль «{{ r.name }}»?')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="lc-undo dgt">удалить</button></form>{% endif %}
+            </span></div>
+          <div class="rg-people">{% for u in rp %}{{ av(u) }}{% else %}<span class="mu sm">никого — назначьте в карточке сотрудника («Роль в отделе»)</span>{% endfor %}</div>
+        </div>
+        {% endfor %}
+        {% set base = i.by_role.get('', []) %}
+        <div class="dp-role">
+          <div class="dp-rn"><b>Сотрудник</b> <span class="mu sm">{{ base|length }} чел. · базовая роль — закладки отдела</span>
+            <span class="dp-ra"><a class="lc-undo" href="{{ url_for('admin.rights', dept=dept.code) }}">закладки →</a></span></div>
+          <div class="rg-people">{% for u in base %}{{ av(u) }}{% else %}<span class="mu sm">никого</span>{% endfor %}</div>
+        </div>
+      </div>
+    </div>
+
+    {# ---- подгруппы ---- #}
+    {% if dept.code != 'it' %}
+    <div class="dp-sec">
+      <div class="dp-sh"><h3>Подгруппы</h3><span class="mu sm">участки, бригады — у подгруппы свои закладки</span>
+        <details class="dp-new"><summary class="btn sec bsm">＋ Подгруппа</summary>
+          <form method="post" action="{{ url_for('admin.subgroup_add', code=dept.code) }}" class="adm-add dp-pop">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="text" name="name" maxlength="100" required placeholder="Например: Бригада 1" aria-label="Новая подгруппа">
+            <button class="btn bsm">Добавить</button></form></details>
+      </div>
+      {% if i.sgs %}
+      <div class="dp-sgs">
+        {% for sg in i.sgs %}
+        <section class="rg-card dp-sg{{ ' rg-on' if sg.modules }}">
+          <header><b>{{ sg.name }}</b> <span class="mu sm">{{ sg.members|length }} чел.</span>
+            <span class="dp-ra">
+              <details class="dp-new"><summary class="lc-undo" title="Переименовать подгруппу">✎</summary>
+                <form method="post" action="{{ url_for('admin.subgroup_save', sg_id=sg.id) }}" class="adm-add dp-pop">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="sort_order" value="{{ sg.sort_order }}">
+                  <input type="text" name="name" value="{{ sg.name }}" maxlength="100" required aria-label="Название подгруппы">
+                  <button class="btn bsm">Сохранить</button></form></details>
+              {% if not sg.members %}
+              <form method="post" action="{{ url_for('admin.subgroup_delete', sg_id=sg.id) }}" class="inl" onsubmit="return confirm('Удалить подгруппу «{{ sg.name }}»?')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="lc-undo dgt">удалить</button></form>{% endif %}
+            </span></header>
+          <div class="dp-mods">
+            <a href="{{ url_for('admin.rights', sg=sg.id) }}" title="Изменить закладки подгруппы">
+            {% if sg.modules %}{% for m in sg.modules %}<span class="chip s-d">{{ titles.get(m.module, m.module) }}</span> {% endfor %}
+            {% else %}<span class="chip s-w">закладки как у отдела</span>{% endif %}</a>
+          </div>
+          <div class="rg-people">{% for o in sg.members %}{{ av(o.user) if o.user else '' }}{% else %}<span class="mu sm">никого</span>{% endfor %}</div>
+        </section>
+        {% endfor %}
+      </div>
+      {% else %}<div class="mu sm">Подгрупп нет — все сотрудники видят закладки отдела.</div>{% endif %}
+    </div>
+    {% endif %}
+  </section>
+  {% else %}
+  <div class="rg-main"><div class="empty">Отделов нет — добавьте первый кнопкой «＋ Отдел».</div></div>
+  {% endif %}
+</div>
+<script>
+(function () {
+  var q = document.getElementById("dp-q");
+  if (q) q.oninput = function () {
+    var s = q.value.trim().toLowerCase(), n = 0;
+    document.querySelectorAll(".rg-d").forEach(function (a) { var ok = !s || a.dataset.s.indexOf(s) >= 0; a.hidden = !ok; n += ok; });
+    document.getElementById("dp-none").hidden = n > 0;
+  };
+  /* всплывающие формы: открыта одна, закрываются щелчком мимо и Esc; поле ввода — сразу в фокусе */
+  var pops = document.querySelectorAll("details.dp-new");
+  pops.forEach(function (d) { d.addEventListener("toggle", function () {
+    if (!d.open) return;
+    pops.forEach(function (x) { if (x !== d) x.open = false; });
+    var inp = d.querySelector("input[type=text]"); if (inp) { inp.focus(); inp.select(); }
+  }); });
+  document.addEventListener("click", function (e) { pops.forEach(function (d) { if (d.open && !d.contains(e.target)) d.open = false; }); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") pops.forEach(function (d) { d.open = false; }); });
+})();
+</script>
+{% endblock %}

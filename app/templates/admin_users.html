@@ -1,0 +1,82 @@
+{% extends "layout.html" %}
+{# «Пользователи и пароли» (IT): поиск и фильтр по отделу; «＋ Новый сотрудник» — свёрнутым блоком; таблица:
+   сотрудник (ФИО + логин), отдел, должность, закладки; в строке — «Изменить» и тихое «удалить».
+   Пояснения про пароли и «свои закладки» — в руководстве (docs/11_manual, раздел для IT). #}
+{% from "_password.html" import password_field, password_script %}
+{% block title %}Пользователи и пароли · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Пользователи и пароли</h1>
+  <span class="mu">{{ users|length }} сотрудников · {{ users|selectattr('custom_modules')|list|length }} со своими закладками</span></div>
+
+{% if shown %}
+<div class="pw-once" role="status">
+  <span>Логин <b class="pwshow">{{ shown[0] }}</b></span><span>Пароль <b class="pwshow">{{ shown[1] }}</b></span>
+  <span class="sm">покажется только сейчас — передайте сотруднику</span>
+</div>
+{% endif %}
+
+<details class="box bfold wide" id="new"{{ ' open' if not users }}>
+  <summary><b>＋ Новый сотрудник</b><span class="mu">логин, ФИО, отдел, пароль</span></summary>
+  <form method="post" action="{{ url_for('admin.user_create') }}" class="adm-form" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Логин<input type="text" name="username" maxlength="64" required placeholder="user11_ivanov"></label>
+    <label>ФИО<input type="text" name="full_name" maxlength="128"></label>
+    <label>Должность<input type="text" name="position" maxlength="128" placeholder="необязательно"></label>
+    {% set u = none %}{% include "_org_fields.html" %}
+    <label>Пароль <span class="mu">от {{ min_password }} символов</span>{{ password_field("up", required=True, min_length=min_password) }}</label>
+    <div class="adm-form-act"><button class="btn bsm">Создать</button></div>
+  </form>
+</details>
+{{ password_script() }}
+
+<div class="ord-bar">
+  <input type="search" class="ofind" id="u-q" placeholder="Найти: ФИО, логин, должность" aria-label="Найти сотрудника">
+  <select id="u-d" aria-label="Отдел" class="adm-sel"><option value="">Все отделы</option>
+    {% for d in depts %}{% set n = users|selectattr('org_dept', 'equalto', d.code)|list|length %}{% if n %}<option value="{{ d.code }}">{{ d.name }} ({{ n }})</option>{% endif %}{% endfor %}</select>
+</div>
+
+<div class="tw">
+<table class="lz sheet" id="u-t">
+  <thead><tr><th>Сотрудник</th><th>Отдел · подгруппа</th><th>Должность</th><th>Закладки</th><th class="act-c"></th></tr></thead>
+  <tbody>
+  {% for u in users %}
+    <tr data-d="{{ u.org_dept }}" data-s="{{ (u.username ~ ' ' ~ (u.full_name or '') ~ ' ' ~ (u.position or '') ~ ' ' ~ (u.subgroup.name if u.subgroup else ''))|lower }}">
+      <td><b>{{ u.full_name or u.username }}</b>{% if u.id == current_user.id %} <span class="xc">вы</span>{% endif %}
+        <div class="mu sm">{{ u.username }}</div></td>
+      <td>{{ names.get(u.org_dept, u.org_dept) }}{% if u.dept_role_code %} <span class="chip {{ 's-d' if u.is_head else 's-p' }}">{{ u.role_name }}</span>{% endif %}
+        {% if u.subgroup %}<div class="mu sm">{{ u.subgroup.name }}</div>{% endif %}</td>
+      <td>{{ u.position or '' }}</td>
+      <td>{% if u.custom_modules %}<span class="chip s-p">свои</span> <span class="sm">{{ own[u.id]|join(', ') or 'ничего не видит' }}</span>
+        {% elif u.bookmarks_mode == 'extra' %}<span class="chip s-d">индивидуальные</span> <span class="sm">{{ ('+ ' ~ own[u.id]|join(', ')) if own[u.id] else 'пока без добавленных' }}</span>
+        {% elif u.subgroup_modules is not none %}<span class="mu sm">как у подгруппы</span>
+        {% elif u.dept_role_code %}<span class="mu sm">как у роли «{{ u.role_name }}»</span>
+        {% else %}<span class="mu sm">как у отдела</span>{% endif %}</td>
+      <td class="act-c nowrap">
+        <a class="btn sec bsm" href="{{ url_for('admin.user_edit', user_id=u.id) }}">Изменить</a>
+        {% if u.id != current_user.id %}
+        <form method="post" action="{{ url_for('admin.user_delete', user_id=u.id) }}" class="inl"
+              onsubmit="return confirm('Удалить пользователя «{{ u.username }}»?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="lc-undo dgt">удалить</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<div class="empty" id="u-none" hidden>Никого не найдено.</div>
+<script>
+(function () {
+  var q = document.getElementById("u-q"), d = document.getElementById("u-d"), rows = document.querySelectorAll("#u-t tbody tr");
+  function apply() {
+    var s = q.value.trim().toLowerCase(), dep = d.value, n = 0;
+    rows.forEach(function (r) { var ok = (!s || r.dataset.s.indexOf(s) >= 0) && (!dep || r.dataset.d === dep); r.hidden = !ok; n += ok; });
+    document.getElementById("u-none").hidden = n > 0;
+  }
+  q.oninput = apply; d.onchange = apply;
+})();
+</script>
+{% endblock %}

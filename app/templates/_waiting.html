@@ -1,0 +1,21 @@
+{# Серая группа изделий, которые ещё не дошли до производства (production.waiting_rows, 24.11.2026):
+   «Изделия в работе» — ждут «Чертежи выданы в производство»; «Изделия в производстве» РП — ещё и запуска мастером. #}
+{% macro waiting_block(items, title) %}
+<div class="ogroup">
+<div class="og-head"><b class="og-n">{{ title }}</b><span class="mu sm">изделий: {{ items|length }} · только просмотр</span></div>
+{% for w in items %}{% set p = w.project %}
+<section class="ocard st-idle" data-s="{{ (p.number ~ ' ' ~ (w.products|map(attribute='name')|join(' ')))|lower }}"
+         data-nobrig="0" data-late="0" data-mine="0" data-nopm="0">
+  <div class="ocard-top">
+    <div class="ocard-name">
+      <a href="{{ url_for('main.project', project_id=p.id) }}"><b>{{ p.number }}</b></a>
+      <span class="oname">{% for x in w.products %}{{ x.name or x.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+      {% if w.itp %}<a class="chip s-i" href="{{ url_for('itp.view', itp_id=w.itp.id) }}">заказ {{ w.itp.number }}</a>
+      {% else %}<span class="chip s-l">заказ не привязан</span>{% endif %}
+    </div>
+  </div>
+  <div class="ocard-body"><span class="mu sm">ждёт: {{ w.wait }}{% if w.by %} · загрузил(а) {{ w.by }}{% endif %} · {{ (w.at|dt)[:10] }}</span></div>
+</section>
+{% endfor %}
+</div>
+{% endmacro %}

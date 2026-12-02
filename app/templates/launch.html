@@ -1,0 +1,80 @@
+{% extends "layout.html" %}
+{# «Запуск в производство» (мастер заготовительного участка). Главное решение — «запускать или нет», поэтому сверху
+   «Ждут запуска» с одной заметной кнопкой у каждой части проекта; ниже — запущенные с отметками по участкам
+   («ЛР 3/14», как в «Дополнительных операциях»). Загрузка участков и материалы — свёрнуты. Пояснения — в руководстве. #}
+{% from "_cards.html" import mini, search_bar, search_script %}
+{% block title %}Запуск в производство · APL Production{% endblock %}
+{% block content %}
+<div class="ord-head">
+  <h1>Запуск в производство</h1>
+  <div class="seg small">
+    <a class="fl{{ ' on' if not show_done }}" href="{{ url_for('blk.launch') }}">В работе</a>
+    <a class="fl{{ ' on' if show_done }}" href="{{ url_for('blk.launch', done=1) }}">И завершённые</a>
+  </div>
+</div>
+
+{% set waiting = rows|rejectattr('launch')|list %}{% set live = rows|selectattr('launch')|list %}
+<div class="stat-pills">
+  <span class="sp-i{{ ' hot' if waiting }}"><b>{{ waiting|length }}</b> ждут запуска</span>
+  <span class="sp-i"><b>{{ live|length }}</b> в производстве</span>
+</div>
+
+{% if load %}{% set busy = load|selectattr('open')|list %}
+<details class="box bfold wide" id="loadb">
+  <summary><b>Загрузка участков</b>
+    <span class="xchips">{% for l in busy %}<span class="xc" title="{{ l.t }}: не сделано {{ l.open }}, можно делать сейчас {{ l.ready }}">{{ l.t }} <b>{{ l.open }}</b></span>{% else %}<span class="mu">все участки свободны</span>{% endfor %}</span></summary>
+  <div class="hr-tiles ld">
+    {% for l in load %}<div class="{{ 'idle' if not l.open }}"><b>{{ l.open }}</b><span>{{ l.t }}</span>
+      {% if l.open %}<i>можно делать сейчас: {{ l.ready }} · проектов: {{ l.parts }}</i>{% else %}<i>свободен</i>{% endif %}</div>{% endfor %}
+  </div>
+</details>
+{% endif %}
+
+
+
+{% if rows %}
+{{ search_bar("Найти: номер, изделие, заказчик", [("all", "Все", rows|length), ("wait", "Ждут запуска", waiting|length),
+     ("live", "В производстве", live|length)], true) }}
+{% for r in rows %}{% set p = r.project %}{% set pr = p.products[0] if p.products else none %}
+{% set cells = [] %}{% for s in r.cells %}{% if s %}{% set _ = cells.append((stations[loop.index0][1], s)) %}{% endif %}{% endfor %}
+<section class="ocard lc{{ ' todo st-act' if not r.launch }}" id="p-{{ p.id }}"
+         data-s="{{ (p.number ~ ' ' ~ (p.products|map(attribute='name')|map('default', '')|join(' ')) ~ ' ' ~ (pr.partner if pr else ''))|lower }}"
+         data-wait="{{ 0 if r.launch else 1 }}" data-live="{{ 1 if r.launch else 0 }}">
+  <div class="ocard-top">
+    <div class="ocard-name">
+      <a href="{{ url_for('main.project', project_id=p.id) }}"><b>{{ p.number }}</b></a>
+      <span class="oname">{% for x in p.products %}{{ x.name or x.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+      <span class="mu">{{ pr.partner if pr else '' }}</span>
+      {% if r.deadline %}<span class="chip s-p">срок {{ r.deadline.strftime('%d.%m.%Y') }}</span>{% endif %}
+      {% if r.launch %}<span class="chip s-d" title="{{ r.launch.launched_by.display_name if r.launch.launched_by else '' }}, {{ r.launch.launched_at|dt }}">в производстве с {{ (r.launch.launched_at|dt).split(' ')[0] }}</span>{% endif %}
+    </div>
+    {% if can_see_go %}<div class="lc-act">
+      {% if not r.launch and can_go %}
+      <form method="post" action="{{ url_for('blk.launch_go', project_id=p.id) }}" class="inl"
+            onsubmit="return confirm('Отправить {{ p.number }} в производство? Часть проекта появится у рабочих участков.')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn">▶ Отправить в производство</button></form>
+      {% elif not r.launch %}<span class="chip s-w">ждёт запуска</span>
+      {% elif can_go %}
+      <form method="post" action="{{ url_for('blk.launch_go', project_id=p.id) }}" class="inl"
+            onsubmit="return confirm('Отменить запуск {{ p.number }}? Рабочие участков перестанут видеть эту часть проекта (отметки сохранятся).')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="undo" value="1">
+        <button class="lc-undo" title="Рабочие участков перестанут видеть эту часть проекта">отменить запуск</button></form>
+      {% endif %}
+    </div>{% endif %}
+  </div>
+  {% if cells %}
+  {% if r.launch %}{# запущен: ход по участкам — мини-полосы, как в «Сводной» #}
+  <div class="lc-st ocard-prog">{% for t, s in cells %}{{ mini(t, [s.done, s.total], t ~ ': сделано') }}{% endfor %}</div>
+  {% else %}{# ждёт запуска: что уйдёт на участки #}
+  <div class="lc-st"><span class="mu">Уйдёт на участки:</span>
+    <span class="xchips">{% for t, s in cells %}<span class="xc" title="{{ t }}: работ {{ s.total }}">{{ t }} <b>{{ s.total }}</b></span>{% endfor %}</span>
+  </div>{% endif %}
+  {% endif %}
+</section>
+{% endfor %}
+{{ search_script() }}
+{% else %}
+<div class="tw"><div class="empty">Нет загруженных частей проектов. Они появятся, когда технолог загрузит проект.</div></div>
+{% endif %}
+{% endblock %}

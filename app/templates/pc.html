@@ -1,0 +1,132 @@
+{% extends "layout.html" %}
+{# «Производственный контроль и самоконтроль» (24.11.2026): минимум действий. Самоконтроль — отметка «выполнено»
+   исполнителя (ничего не нажимать); вторая отметка — только где контролирует другой человек (сварочный контролёр,
+   мастер выборочно): «Мои проверки» → «Подтвердить» / «Подтвердить всё». Не заменяет ОТК и журнал QSP. #}
+{% block title %}Производственный контроль · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Производственный контроль</h1><span class="mu">самоконтроль — это отметка «выполнено» исполнителя; здесь — только то, что проверяет другой человек</span></div>
+
+<nav class="pipe" aria-label="Вкладки">
+  {% for key, label in (('mine', 'Мои проверки'), ('overview', 'Контроль производства'), ('history', 'История'), ('nc', 'Несоответствия')) %}
+  <a class="pstep{{ ' on' if tab == key }}{{ ' has hot' if key == 'mine' and n_mine }}" href="{{ url_for('pc.index', t=key, project=project_id or None) }}"><b>{{ n_mine if key == 'mine' else '' }}</b><span>{{ label }}</span></a>
+  {% endfor %}
+</nav>
+<div class="ord-bar">
+  <form method="get" class="inl"><input type="hidden" name="t" value="{{ tab }}">
+    <select name="project" onchange="this.form.submit()" aria-label="Часть проекта"><option value="">Все части проектов в работе</option>
+      {% for p in projects %}<option value="{{ p.id }}"{% if p.id == project_id %} selected{% endif %}>{{ p.number }}</option>{% endfor %}</select></form>
+</div>
+
+{% macro nc_form(c, op=None) -%}{# «Обнаружено несоответствие» — категория, описание, фото есть / нет #}
+  <details class="vextra"><summary class="lnk sm">⚠ несоответствие</summary>
+    <form method="post" action="{{ url_for('pc.nc_create') }}" class="act">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+      <input type="hidden" name="component_id" value="{{ c.id }}">{% if op %}<input type="hidden" name="op_id" value="{{ op.id }}">{% endif %}
+      <select name="category_id" required aria-label="Категория"><option value="">Категория…</option>
+        {% for k in categories %}<option value="{{ k.id }}">{{ k.name }}</option>{% endfor %}</select>
+      <input type="text" name="description" required maxlength="2000" placeholder="Что не так" aria-label="Описание">
+      <label class="chk sm"><input type="checkbox" name="photo" value="1"> фото есть</label>
+      <button class="btn sec bsm">Записать</button></form></details>
+{%- endmacro %}
+
+{% macro call_otk(c) -%}{# бригадир сомневается — вызвать ОТК: проверка в журнале QSP, сразу предъявлена #}
+  {% if can_edit('otkj', 'presented') %}
+  <details class="vextra"><summary class="lnk sm">вызвать ОТК</summary>
+    <form method="post" action="{{ url_for('otk.add') }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+      <input type="hidden" name="component_id" value="{{ c.id }}"><input type="hidden" name="present" value="1">
+      <select name="kinds" aria-label="Вид контроля"><option value="ОТК">Габаритный контроль</option><option value="ВИК">ВИК</option></select>
+      <input type="text" name="comment" maxlength="500" placeholder="В чём сомнение" aria-label="Комментарий">
+      <button class="btn sec bsm">Вызвать</button></form></details>{% endif %}
+{%- endmacro %}
+
+{% if tab == 'mine' %}
+  {% if groups %}
+  {% for p, items in groups %}
+  <details class="jr jblock"{% if project_id %} open{% endif %}>
+    <summary><b>{{ p.number }}</b><span class="mu">ждут вашей отметки: {{ items|length }}</span><span class="sp"></span>
+      <form method="post" action="{{ url_for('pc.confirm_all') }}" class="inl" onclick="event.stopPropagation()"
+            onsubmit="return confirm('Подтвердить все {{ items|length }} проверок по {{ p.number }}?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="project_id" value="{{ p.id }}">
+        <input type="hidden" name="next" value="{{ request.full_path }}">
+        <button class="btn bsm">✓ Подтвердить всё по {{ p.number }}</button></form></summary>
+    <div class="tw"><table class="jt">
+      <thead><tr><th>Позиция</th><th>Работа</th><th>Выполнил (самоконтроль)</th><th>Что подтвердить</th><th></th></tr></thead>
+      <tbody>{% for c, o, r in items %}
+      <tr><td><b>{{ c.code }}</b> <span class="mu">поз. {{ c.nr }}</span>{% if c.name %}<div class="mu sm">{{ c.name }}</div>{% endif %}</td>
+        <td><b>{{ o.code_raw }}</b></td>
+        <td class="mu sm">{{ o.done_by.display_name if o.done_by else (o.marks|map(attribute='done_by')|select|map(attribute='display_name')|join(', ')) }} {{ (o.done_at|dt) if o.done_at else '' }}</td>
+        <td>{{ r.label }} <span class="mu sm">({{ levels.get(r.level, '') }})</span></td>
+        <td class="jact"><form method="post" action="{{ url_for('pc.confirm', op_id=o.id) }}" class="inl">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+            <button class="btn bsm">✓ Подтвердить</button></form>{{ nc_form(c, o) }}</td></tr>
+      {% endfor %}</tbody></table></div>
+  </details>
+  {% endfor %}
+  {% else %}<div class="tw"><div class="empty">Ждущих вашей отметки проверок нет 👍 Самоконтроль исполнителей ставится сам — их отметкой «выполнено».</div></div>{% endif %}
+  {% if selective %}{# выборочно: можно проверить, ничего не держит #}
+  <h2>Можно проверить выборочно</h2>
+  <p class="mu sm">Работы выполнены, самоконтроль исполнителя есть. Проверьте, что считаете нужным; следующий этап это не держит.</p>
+  {% for p, items in selective %}
+  <details class="jr jblock"{% if project_id %} open{% endif %}>
+    <summary><b>{{ p.number }}</b><span class="mu">выполнено, не проверено: {{ items|length }}</span></summary>
+    <div class="tw"><table class="jt">
+      <thead><tr><th>Позиция</th><th>Работа</th><th>Выполнил</th><th>Проверка</th><th></th></tr></thead>
+      <tbody>{% for c, o, r in items %}
+      <tr><td><b>{{ c.code }}</b> <span class="mu">поз. {{ c.nr }}</span>{% if c.name %}<div class="mu sm">{{ c.name }}</div>{% endif %}</td>
+        <td><b>{{ o.code_raw }}</b></td>
+        <td class="mu sm">{{ o.done_by.display_name if o.done_by else (o.marks|map(attribute='done_by')|select|map(attribute='display_name')|join(', ')) }} {{ (o.done_at|dt) if o.done_at else '' }}</td>
+        <td>{{ r.label }}</td>
+        <td class="jact"><form method="post" action="{{ url_for('pc.confirm', op_id=o.id) }}" class="inl">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+            <button class="btn sec bsm">✓ Проверено</button></form>{{ nc_form(c, o) }}</td></tr>
+      {% endfor %}</tbody></table></div>
+  </details>
+  {% endfor %}{% endif %}
+
+{% elif tab == 'overview' %}
+  <div class="tw"><table class="lz sheet">
+    <thead><tr><th>Часть проекта</th><th>Работ выполнено</th><th>Ждут контроля</th><th>Несоответствия открыты</th></tr></thead>
+    <tbody>{% for p, s in summary %}<tr>
+      <td><a class="lnk" href="{{ url_for('pc.index', t='overview', project=p.id) }}"><b>{{ p.number }}</b></a></td>
+      <td>{{ s.done }} из {{ s.ops }}</td><td>{% if s.ctrl %}<span class="chip s-p">{{ s.ctrl }}</span>{% else %}0{% endif %}</td>
+      <td>{% if s.nc %}<span class="chip s-l">{{ s.nc }}</span>{% else %}0{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+  {% for p in show %}
+  <h2>{{ p.number }}</h2>
+  <div class="tw scroll"><table class="jt">
+    <thead><tr><th>Позиция</th><th>Сейчас</th><th>Маршрут: самоконтроль и контроль</th><th></th></tr></thead>
+    <tbody>{% for pr in p.products %}{% for c in pr.components_sorted if c.ops %}{% set cur = current_stage(c) %}
+    <tr><td class="nowrap"><b>{{ c.code }}</b> <span class="mu">поз. {{ c.nr }}</span></td>
+      <td>{% if cur is none %}<span class="chip s-d">всё выполнено</span>{% elif op_status(cur) == 'ctrl' %}<span class="chip s-p">ждёт контроля: {{ cur.code_raw }}</span>{% else %}<span class="chip s-w">ждёт: {{ cur.code_raw }}</span>{% endif %}</td>
+      <td class="sm">{% for o in c.ops_sorted %}{% set s = op_status(o) %}{% set r = rules.get(o.code) %}{% set m = active_mark(o) %}
+        <span class="chip {{ {'done': 's-d', 'ctrl': 's-p'}.get(s, 's-w') }}" title="{{ r.self_label if r else 'Операция выполнена' }}{% if m %} · {{ m.label }}: {{ m.by.display_name if m.by else '' }}{% endif %}">{{ o.code_raw }}{% if s == 'ctrl' %} · ждёт {{ r.label|lower }}{% elif m %} ✓✓{% elif s == 'done' %} ✓{% endif %}</span>
+        {% if s == 'ctrl' and can_confirm(r) %}<form method="post" action="{{ url_for('pc.confirm', op_id=o.id) }}" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}"><button class="lnk">подтвердить</button></form>{% endif %}
+        {% endfor %}</td>
+      <td class="jact">{{ nc_form(c) }}{% if c.ops|selectattr('code', 'equalto', 'СБО')|list %}{{ call_otk(c) }}{% endif %}</td></tr>
+    {% endfor %}{% endfor %}</tbody></table></div>
+  <p class="mu sm">✓ — выполнено (самоконтроль исполнителя); ✓✓ — выполнено и проверено (мастер / сварочный контролёр).</p>
+  {% endfor %}
+
+{% elif tab == 'history' %}
+  <div class="tw scroll"><table class="lz sheet">
+    <thead><tr><th>Когда</th><th>Часть проекта</th><th>Позиция</th><th>Работа</th><th>Отметка</th><th>Кто</th><th>Примечание</th></tr></thead>
+    <tbody>{% for at, p, c, code, what, who, note in events %}<tr>
+      <td class="nowrap">{{ at|dt }}</td><td>{{ p.number }}</td><td>{{ c.code if c else '' }}</td><td>{{ code }}</td><td>{{ what }}</td><td class="mu">{{ who }}</td><td class="mu sm">{{ note }}</td></tr>
+    {% else %}<tr><td colspan="7" class="empty">Отметок нет.</td></tr>{% endfor %}</tbody></table></div>
+  {% if project_id %}{% set marks = [] %}{% endif %}
+
+{% else %}
+  <div class="tw scroll"><table class="lz sheet">
+    <thead><tr><th>Когда</th><th>Часть проекта</th><th>Позиция · работа</th><th>Категория</th><th>Описание</th><th>Фото</th><th>Кто</th><th>Статус</th></tr></thead>
+    <tbody>{% for n in ncs %}<tr>
+      <td class="nowrap">{{ n.at|dt }}</td><td>{{ n.project.number }}</td><td>{{ n.component.code if n.component else '' }}{% if n.op %} · {{ n.op.code_raw }}{% endif %}</td>
+      <td>{{ n.category.name if n.category else '' }}</td><td class="wrap">{{ n.description }}</td><td>{{ 'есть' if n.photo else 'нет' }}</td>
+      <td class="mu">{{ n.by.display_name if n.by else '' }}</td>
+      <td>{% if n.closed_at %}<span class="chip s-d">закрыто</span><div class="mu sm">{{ n.closed_by.display_name if n.closed_by else '' }}, {{ n.closed_at|dt }}{% if n.closed_note %} — {{ n.closed_note }}{% endif %}</div>
+        {% else %}<form method="post" action="{{ url_for('pc.nc_close', nc_id=n.id) }}" class="inl">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+          <input type="text" name="note" maxlength="500" placeholder="Как решено" aria-label="Как решено"><button class="btn sec bsm">Закрыть</button></form>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="8" class="empty">Несоответствий нет.</td></tr>{% endfor %}</tbody></table></div>
+{% endif %}
+{% endblock %}

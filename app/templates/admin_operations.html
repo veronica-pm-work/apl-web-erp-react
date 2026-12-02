@@ -1,0 +1,194 @@
+{% extends "layout.html" %}
+{% block title %}Операции и отделы · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{# «Операции и отделы» (IT), в общем стиле страниц IT (как «Права доступа», «Шаблоны модулей»):
+   заголовок с серой строкой; плашки-фильтры; загрузка и добавление — свёрнутыми блоками; поиск; таблица во всю
+   ширину: код, название, отделы (плашки + «изменить» — всплывающий список с ролями под отделом), состояние;
+   у изменённой строки — подсветка и «Применить»; внизу — «Применить все изменения» (активна, когда есть изменения).
+   Пояснения — docs/11_manual, раздел 9.1. #}
+<div class="ord-head"><h1>Операции и отделы</h1><span class="mu">справочник работ (группа 03) · кто отмечает работу</span></div>
+
+{% if ops %}
+<div class="stat-pills hd-sticky">
+  <button type="button" class="sp-i on" data-f="all"><b>{{ ops|selectattr('active')|list|length }}</b> операций</button>
+  <button type="button" class="sp-i{{ ' hot' if no_dept }}" data-f="nodept"><b>{{ no_dept }}</b> без отдела</button>
+  <button type="button" class="sp-i{{ ' hot' if unconfirmed }}" data-f="prelim"><b>{{ unconfirmed }}</b> не подтверждено</button>
+  <button type="button" class="sp-i" data-f="used"><b>{{ used|length }}</b> в проектах</button>
+  <div class="hd-save"><span class="mu" id="ops-n">Изменений нет</span><button class="btn" id="ops-b" form="ops-f" disabled>Сохранить</button></div>
+</div>
+{% endif %}
+
+<details class="box bfold wide" id="imp"{{ ' open' if not ops }}>
+  <summary><b>Загрузить справочник из файла</b><span class="mu">«Услуги и работы» .xlsx · назначенные отделы сохраняются</span></summary>
+  <form method="post" action="{{ url_for('admin.operations_import') }}" enctype="multipart/form-data" class="adm-add">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="file" name="file" accept=".xlsx" required aria-label="Файл справочника">
+    <button class="btn bsm">⬆ Загрузить</button>
+  </form>
+</details>
+<details class="box bfold wide" id="add">
+  <summary><b>Добавить операцию вручную</b><span class="mu">код, название, отдел</span></summary>
+  <form method="post" action="{{ url_for('admin.operation_add') }}" class="adm-add">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="text" name="code" maxlength="60" required placeholder="Код" aria-label="Код" class="adm-code">
+    <input type="text" name="name_ru" maxlength="200" required placeholder="Название" aria-label="Название">
+    <select name="dept" aria-label="Отдел"><option value="">Отдел не назначен</option>{% for d in depts %}<option value="{{ d.code }}">{{ '↳ ' if d.code in roles }}{{ d.name }}</option>{% endfor %}</select>
+    <button class="btn sec bsm">＋ Добавить</button>
+  </form>
+</details>
+
+{% if review %}{# мусорные записи — не удаляются автоматически, IT решает сам #}
+<div class="box wide"><b>На проверке</b> <span class="mu sm">записи без названия или добавленные прогоном — удалите вручную или дополните:</span>
+  {% for o in review %}<span class="chip s-p">{{ o.code_raw }}{% if o.name_ru %} · {{ o.name_ru }}{% endif %}{% if o.code in used %} · в проектах{% endif %}</span> {% endfor %}</div>
+{% endif %}
+
+{% if ops %}
+<details class="box bfold wide" id="qsp">{# 24.11.2026: журнал QSP, подрядчик, приёмщики ОТК — без доработки программы #}
+  <summary><b>Журнал QSP и кооперация</b><span class="mu">в какую вкладку журнала идёт работа · выполняет подрядчик · приёмщики ОТК</span></summary>
+  <form method="post" action="{{ url_for('admin.operations_config') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="tw scroll"><table class="lz sheet">
+      <thead><tr><th>Код</th><th>Название</th><th>Журнал QSP (вкладка)</th><th title="ОТК может убрать проверку «не выполняем» с причиной">ОТК может убрать</th>
+        <th title="«Годно» только с прикреплённым PDF (габаритный контроль)">Нужен PDF</th><th title="«Годно» закрывает работу маршрута (работы ОТК — да; испытания выполняет производство — нет)">«Годно» закрывает работу</th>
+        <th title="Работу выполняет подрядчик: деталь с ней — внешняя кооперация, идёт в приёмку ВК">Выполняет подрядчик</th><th title="Не работа (номер, попавший в маршрут при загрузке): закрывается сама, нигде не отмечается">Игнорировать</th><th>Приёмщики ОТК</th>
+        <th title="Производственный контроль: самоконтроль — отметка «выполнено» исполнителя (подпись в истории)">Самоконтроль</th>
+        <th title="Вторая отметка другим человеком (задача появляется сама, когда работа выполнена)">Контроль</th><th>Подпись контроля</th></tr></thead>
+      <tbody>{% for o in ops if o.active %}{% set c = cfg.get(o.code) %}
+      <tr><td class="nowrap"><b>{{ o.code_raw }}</b><input type="hidden" name="cfg_codes" value="{{ o.code }}"></td><td class="sm">{{ o.name_ru }}</td>
+        <td><select name="tab_{{ o.code }}" aria-label="Вкладка журнала {{ o.code_raw }}"><option value="">— не в журнале</option>
+          {% for k, label in qsp_tabs %}<option value="{{ k }}"{% if c and c.qsp_tab == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></td>
+        <td class="c"><input type="checkbox" name="rem_{{ o.code }}"{% if c and c.removable %} checked{% endif %} aria-label="ОТК может убрать {{ o.code_raw }}"></td>
+        <td class="c"><input type="checkbox" name="pdf_{{ o.code }}"{% if c and c.needs_pdf %} checked{% endif %} aria-label="Нужен PDF {{ o.code_raw }}"></td>
+        <td class="c"><input type="checkbox" name="close_{{ o.code }}"{% if not c or c.closes_op %} checked{% endif %} aria-label="Годно закрывает работу {{ o.code_raw }}"></td>
+        <td class="c"><input type="checkbox" name="ext_{{ o.code }}"{% if (c and c.external) or 'ВК' in o.code and o.code != 'ВКО' %} checked{% endif %}{% if 'ВК' in o.code and o.code != 'ВКО' %} disabled title="Работа кооперации по коду (ВК…)"{% endif %} aria-label="Выполняет подрядчик {{ o.code_raw }}"></td>
+        <td class="c"><input type="checkbox" name="ign_{{ o.code }}"{% if o.code in ignored %} checked{% endif %} aria-label="Игнорировать {{ o.code_raw }}"></td>
+        <td>{% if qc_staff %}<select name="recv_{{ o.code }}" multiple size="1" aria-label="Приёмщики {{ o.code_raw }}">
+          {% for u in qc_staff %}<option value="{{ u.id }}"{% if u.id in receivers.get(o.code, []) %} selected{% endif %}>{{ u.display_name }}</option>{% endfor %}</select>{% endif %}</td>
+        {% set r = pc_rules.get(o.code) %}
+        <td><input type="text" name="pcself_{{ o.code }}" value="{{ r.self_label if r else 'Операция выполнена' }}" maxlength="80" style="width:170px" aria-label="Самоконтроль {{ o.code_raw }}"></td>
+        <td><select name="pclevel_{{ o.code }}" aria-label="Контроль {{ o.code_raw }}">{% for k, label in pc_levels %}<option value="{{ k }}"{% if r and r.level == k %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+          <label class="chk sm" title="Сварочный контролёр: мастер — допустимая замена"><input type="checkbox" name="pcalt_{{ o.code }}"{% if r and r.alt_master %} checked{% endif %}> мастер — замена</label></td>
+        <td><input type="text" name="pclabel_{{ o.code }}" value="{{ r.label if r else '' }}" maxlength="80" style="width:170px" aria-label="Подпись контроля {{ o.code_raw }}"></td></tr>
+      {% endfor %}</tbody></table></div>
+    <div class="adm-form-act"><button class="btn">Сохранить настройки</button>
+      <span class="hint">Приёмщики — для деталей ВК с этой работой («Мои приёмки» в «Контроле качества ВК»); нет приёмщика — видят все сотрудники ОТК. Ctrl — выбрать нескольких.</span></div>
+  </form>
+</details>
+
+<details class="box bfold wide" id="ncc">{# категории несоответствий производственного контроля и кому письмо #}
+  <summary><b>Категории несоответствий</b><span class="mu">производственный контроль · кому письмо (ключи «Почты уведомлений»)</span></summary>
+  <form method="post" action="{{ url_for('admin.nc_categories') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="tw"><table class="lz sheet"><thead><tr><th>Категория</th><th>Кому (через запятую)</th><th>Действует</th></tr></thead>
+      <tbody>{% for k in nc_categories %}<tr>
+        <td><input type="hidden" name="nc_ids" value="{{ k.id }}"><input type="text" name="ncname_{{ k.id }}" value="{{ k.name }}" maxlength="120" required aria-label="Категория"></td>
+        <td><input type="text" name="ncrec_{{ k.id }}" value="{{ k.recipients }}" maxlength="300" style="width:320px" aria-label="Кому"></td>
+        <td class="c"><input type="checkbox" name="ncon_{{ k.id }}"{% if k.active %} checked{% endif %} aria-label="Действует"></td></tr>{% endfor %}
+        <tr><td><input type="text" name="ncname_new" maxlength="120" placeholder="Новая категория" aria-label="Новая категория"></td>
+          <td><input type="text" name="ncrec_new" maxlength="300" placeholder="NOTIFY_QC, NOTIFY_TECH" style="width:320px" aria-label="Кому"></td><td></td></tr></tbody></table></div>
+    <div class="adm-form-act"><button class="btn">Сохранить категории</button>
+      <span class="hint">Ключи: {{ notify_keys|join(', ') }} — адреса задаются в «Почте уведомлений».</span></div>
+  </form>
+</details>
+
+<div class="ord-bar">
+  <input type="search" class="ofind" id="q" placeholder="Найти: код или название" aria-label="Поиск операции">
+  <span class="mu sm" id="q-n"></span>
+</div>
+<form method="post" action="{{ url_for('admin.operations_save') }}" id="ops-f">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="tw tw-pop">
+  <table id="ops" class="lz sheet adm-ops">
+    <colgroup><col class="c-code"><col><col class="wide-only c-en"><col class="c-dept"><col class="c-st"></colgroup>
+    <thead><tr><th>Код</th><th>Название</th><th class="wide-only">Название (EN)</th><th>Кто отмечает</th><th>Состояние</th></tr></thead>
+    <tbody>
+    {% for o in ops %}
+      <tr id="op-{{ o.id }}"{% if o.id == applied %} class="hl"{% endif %}
+          data-nodept="{{ 1 if not o.dept_code else 0 }}" data-prelim="{{ 1 if o.dept_code and not o.dept_confirmed else 0 }}"
+          data-used="{{ 1 if o.code in used else 0 }}" data-text="{{ (o.code_raw ~ ' ' ~ o.name_ru ~ ' ' ~ o.name_en)|lower }}">
+        <td class="nowrap"><b>{{ o.code_raw }}</b></td>
+        <td>{{ o.name_ru }}{% if o.source == 'manual' %} <span class="mu sm">· вручную</span>{% endif %}</td>
+        <td class="mu wide-only">{{ o.name_en }}</td>
+        <td class="dcell" data-was="{{ o.dept_codes|sort|join(',') }}">
+          <input type="hidden" name="present_{{ o.id }}" value="1">
+          <div class="ops-d">
+            <div class="dchips">{% for d in depts if d.code in o.dept_codes %}<span class="chip s-w">{{ d.name }}</span> {% else %}<span class="mu">Не назначен</span>{% endfor %}</div>
+            <details class="pick ops-pick">
+              <summary title="Выбрать отделы и роли, которые отмечают эту работу">изменить</summary>
+              <div class="ops-pop" role="group" aria-label="Кто отмечает {{ o.code_raw }}">
+                {% for d in depts %}<label class="chk{{ ' ops-sub' if d.code in roles }}"><input type="checkbox" name="depts_{{ o.id }}" value="{{ d.code }}" data-name="{{ d.name }}"
+                  {% if d.code in o.dept_codes %} checked{% endif %}> {{ roles[d.code] if d.code in roles else d.name }}</label>{% endfor %}
+              </div>
+            </details>
+          </div>
+        </td>
+        <td>
+          <div class="ops-st">
+          {% if not o.active %}<span class="chip s-w">неактивна</span>
+          {% elif not o.dept_code %}<span class="chip s-l">без отдела</span>
+          {% elif not o.dept_confirmed %}<span class="chip s-p">предварительно</span>
+          {% else %}<span class="chip s-d">подтверждено</span>{% endif %}
+          {% if o.code in used %}<span class="chip s-w" title="Код встречается в загруженных проектах">в проектах</span>{% endif %}
+          </div>
+          <div class="ops-ch" hidden><span class="chip s-p">изменено</span>
+            <button class="btn bsm apply" formaction="{{ url_for('admin.operation_apply', op_id=o.id) }}" title="Сохранить отделы только этой операции">Применить</button></div>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="empty" id="ops-none" hidden>Ничего не найдено.</div>
+</form>
+<script>
+(function () {
+  var rows = document.querySelectorAll("#ops tbody tr"), f = "all", q = document.getElementById("q"), dirty = false;
+  function apply() {
+    var s = q.value.trim().toLowerCase(), n = 0;
+    rows.forEach(function (r) {
+      var ok = (f === "all" || r.dataset[f] === "1") && (!s || r.dataset.text.indexOf(s) > -1);
+      r.hidden = !ok; n += ok;
+    });
+    document.getElementById("ops-none").hidden = n > 0;
+    document.getElementById("q-n").textContent = (s || f !== "all") ? "найдено: " + n : "";
+  }
+  q.oninput = apply;
+  /* отметили отделы — плашки обновляются сразу, строка подсвечивается, появляется «Применить» */
+  document.querySelectorAll("#ops .dcell").forEach(function (cell) {
+    cell.addEventListener("change", function () {
+      var boxes = Array.prototype.filter.call(cell.querySelectorAll("input[type=checkbox]"), function (b) { return b.checked; });
+      var now = boxes.map(function (b) { return b.value; }).sort().join(","), row = cell.closest("tr");
+      cell.querySelector(".dchips").innerHTML = boxes.length
+        ? boxes.map(function (b) { return '<span class="chip s-p">' + b.dataset.name + "</span>"; }).join(" ")
+        : '<span class="mu">Не назначен</span>';
+      var changed = now !== cell.dataset.was;
+      row.querySelector(".ops-ch").hidden = !changed;
+      row.querySelector(".ops-st").hidden = changed;
+      row.classList.toggle("adm-chr", changed);
+      var k = document.querySelectorAll("#ops tr.adm-chr").length, n = document.getElementById("ops-n");
+      n.textContent = k ? "Изменено операций: " + k : "Изменений нет"; n.classList.toggle("adm-n-on", k > 0);
+      dirty = k > 0; document.getElementById("ops-b").disabled = !dirty;
+    });
+  });
+  /* всплывающий список отделов: открыт один, закрывается щелчком мимо или Esc */
+  var pops = document.querySelectorAll("#ops details.ops-pick");
+  pops.forEach(function (d) { d.addEventListener("toggle", function () {
+    if (d.open) pops.forEach(function (x) { if (x !== d) x.open = false; }); }); });
+  document.addEventListener("click", function (e) { pops.forEach(function (d) { if (d.open && !d.contains(e.target)) d.open = false; }); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") pops.forEach(function (d) { d.open = false; }); });
+  document.querySelectorAll("[data-f]").forEach(function (b) {
+    b.onclick = function () {
+      f = b.dataset.f;
+      document.querySelectorAll("[data-f]").forEach(function (x) { x.classList.toggle("on", x === b); });
+      apply();
+    };
+  });
+  document.getElementById("ops-f").addEventListener("submit", function () { dirty = false; });
+  window.addEventListener("beforeunload", function (e) { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+})();
+</script>
+{% else %}
+<div class="tw" style="margin-top:12px"><div class="empty">Справочник пуст. Загрузите файл «Услуги и работы» (работы.xlsx) или добавьте операции вручную.</div></div>
+{% endif %}
+{% endblock %}

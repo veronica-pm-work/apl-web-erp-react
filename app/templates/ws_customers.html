@@ -1,0 +1,34 @@
+{% extends "layout.html" %}
+{# «Заказчики» (руководитель проекта): список заказчиков из файлов изделий (Product.partner) — сколько частей проектов,
+   в работе, отгружено и вовремя (надёжность). Карточка — ws_customer.html. #}
+{% block title %}Заказчики · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Заказчики</h1><span class="mu">проекты, сроки и надёжность, контакты, журнал общения</span></div>
+<div class="stat-pills"><span class="sp-i"><b>{{ data|length }}</b> {{ 'в архиве' if arch else 'заказчиков' }}</span>
+  <span class="sp-i"><b>{{ data|sum(attribute='open') }}</b> частей проектов в работе</span>
+  <div class="seg small"><a class="fl{{ ' on' if not arch }}" href="{{ url_for('ws.customers') }}" title="В работе или выполнено за {{ months }} мес.">Текущие</a>
+    <a class="fl{{ ' on' if arch }}" href="{{ url_for('ws.customers', arch=1) }}" title="Всё выполнено больше {{ months }} мес. назад">Архив ({{ n_arch }})</a></div></div>
+{% for c in data %}
+<section class="ocard{{ ' st-late' if c.pct is not none and c.pct < 70 else (' st-act' if c.pct is not none and c.pct < 90 else '') }}">
+  <div class="ocard-top">
+    <div class="ocard-name"><a href="{{ url_for('ws.customer', name=c.name) }}"><b>{{ c.name }}</b></a></div>
+  </div>
+  <div class="ocard-prog cu-kv">
+    <div class="mini"><span>Частей проектов</span><em>{{ c.n }}</em></div>
+    <div class="mini"><span>В работе</span><em>{{ c.open }}</em></div>
+    <div class="mini"><span>Отгружено (есть срок)</span><em>{{ c.shipped }}</em></div>
+    <div class="mini{{ ' ok' if c.pct is not none and c.pct >= 90 }}"><span>Вовремя</span><em>{% if c.pct is not none %}{{ c.pct }}% · {{ c.on_time }} из {{ c.shipped }}{% else %}—{% endif %}</em></div>
+    {% if c.last %}<div class="mini"><span>Последняя отгрузка</span><em>{{ c.last.strftime('%d.%m.%Y') }}</em></div>{% endif %}
+    <div class="mini"><span>Среднее отклонение</span><em>{% if c.avg is not none %}{{ '+' if c.avg > 0 }}{{ c.avg|string|replace('.', ',') }} дн.{% else %}—{% endif %}</em></div>
+  </div>
+</section>
+{% else %}
+<div class="tw"><div class="empty">{{ 'В архиве заказчиков нет.' if arch else 'Заказчиков пока нет — они берутся из поля «Заказчик» загруженных изделий.' }}</div></div>
+{% endfor %}
+<details class="help-d"><summary>Как считается «вовремя»</summary>
+  <p class="mu sm">Заказчик — из поля «Заказчик» файла изделия. «Вовремя» — отгрузка (отметка «Отгружено» или закрытие проекта)
+  не позже плановой даты отгрузки из «Плановых дат», а если её нет — даты отгрузки из файла. Полоса карточки: красная —
+  вовремя меньше 70 %, янтарная — меньше 90 %. «Текущие» — есть изделия в работе или отгрузка за последние {{ months }} мес.
+  (срок задаёт IT); остальные — «Архив», надёжность считается по всем изделиям.</p></details>
+{% endblock %}

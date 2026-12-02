@@ -1,0 +1,17 @@
+{# Кнопки NDT: страница «Контроль швов NDT» и вкладка «NDT» карточки заказа (25.11.2026). back — куда вернуться. #}
+{% macro upload_btn(p, again, back=None) -%}
+  <form method="post" action="{{ url_for('ndt.upload', project_id=p.id) }}" enctype="multipart/form-data" class="inl">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if back %}<input type="hidden" name="next" value="{{ back }}">{% endif %}
+    <label class="btn bsm{{ ' sec' if again }}" title="Excel карты NDT (QSP 07.04.F2)">{{ '⬆ Загрузить заново' if again else '⬆ Загрузить NDT' }}
+      <input type="file" name="file" accept=".xlsx" hidden onchange="this.form.submit()"></label>
+  </form>
+{%- endmacro %}
+
+{% macro skip_btn(p, undo, back=None) -%}
+  <form method="post" action="{{ url_for('ndt.skip', project_id=p.id) }}" class="inl"
+        {% if not undo %}onsubmit="return confirm('{{ p.number }}: контроль швов по NDT для этого проекта не нужен?')"{% endif %}>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if back %}<input type="hidden" name="next" value="{{ back }}">{% endif %}
+    {% if undo %}<input type="hidden" name="undo" value="1"><button class="lc-undo" title="Проекту всё-таки нужен NDT">NDT нужен — включить</button>
+    {% else %}<button class="btn sec bsm" title="Проект без контроля швов — не ждать NDT">NDT не нужен</button>{% endif %}
+  </form>
+{%- endmacro %}

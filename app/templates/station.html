@@ -1,0 +1,175 @@
+{% extends "layout.html" %}
+{# Ведомость участка (трубный лазер, пила, ножницы, вальцы, кромкогиб, механика, плазма). Колонки — как на бумажном
+   бланке; справа «Номер плавки» (на резке вносят; механика, вальцы, кромкогиб — подставляется из резки той же позиции)
+   и закреплённая колонка «Отметка»: состояние, сколько сделано, поле и «Отметить». Список частей — карточками. #}
+{% from "_fields.html" import cf_head, cf_cells with context %}
+{% from "_cards.html" import mini %}
+{% block title %}{{ st.t }}{% if project %} · {{ project.number }}{% endif %} · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% if not project %}
+<div class="ord-head"><h1>{{ st.t }}</h1>
+  {% if archived_count or show_archive %}<div class="seg small">
+    <a class="fl{{ ' on' if not show_archive }}" href="{{ url_for('blk.station_page', sid=sid) }}">В работе</a>
+    <a class="fl{{ ' on' if show_archive }}" href="{{ url_for('blk.station_page', sid=sid, archive=1) }}">Архив{% if archived_count %} ({{ archived_count }}){% endif %}</a>
+  </div>{% endif %}
+</div>
+{% if sid == 'saw' and can_edit('saw', 'heat') and not show_archive %}
+<form method="post" action="{{ url_for('blk.saw_xls') }}" enctype="multipart/form-data" class="inl" style="margin:0 0 10px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label class="btn sec">⇪ Ведомость пилы (Excel)<input type="file" name="file" accept=".xlsx" hidden onchange="this.form.submit()"></label>
+  <span class="mu sm">плавки из ведомости приёма-передачи (перенос со сканов) — сначала предпросмотр</span></form>
+{% endif %}
+{% if waiting_launch and not show_archive %}<p class="mu" style="margin:0 0 10px">Ещё не запущено мастером: {{ waiting_launch }}.</p>{% endif %}
+{% for p, s in parts %}
+<section class="ocard">
+  <div class="ocard-top">
+    <div class="ocard-name">
+      <a href="{{ url_for('blk.station_page', sid=sid, project=p.id) }}"><b>{{ p.number }}</b></a>
+      <span class="oname">{% for pr in p.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+      <span class="mu">{{ p.products[0].partner if p.products else '' }}</span>
+      {% if s.total - s.done %}{% if s.ready %}<span class="chip s-p">можно делать: {{ s.ready }}</span>{% endif %}
+      {% else %}<span class="chip s-d">✓ всё сделано</span>{% endif %}
+    </div>
+    <div class="lc-act">
+      <a class="btn bsm" href="{{ url_for('blk.station_page', sid=sid, project=p.id) }}">Открыть ведомость</a>
+      {% if can_edit(sid, 'cut') and not show_archive and s.done < s.total %}
+      <form method="post" action="{{ url_for('blk.station_all', sid=sid, project_id=p.id) }}" class="inl"
+            onsubmit="return confirm('{{ p.number }}: отметить ВСЕ детали ({{ s.total - s.done }}) сделанными по бумажной ведомости и убрать в архив участка?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn sec bsm">Всё сделано и в архив</button></form>{% endif %}
+    </div>
+  </div>
+  <div class="ocard-prog">{{ mini(st.verb, [s.done, s.total], st.verb ~ ' позиций') }}</div>
+</section>
+{% else %}
+<div class="tw"><div class="empty">{% if show_archive %}В архиве пусто.{% else %}Нет запущенных частей проектов с работой
+  {{ st.codes|join(', ') }}. Они появятся, когда мастер нажмёт «Отправить в производство».{% endif %}</div></div>
+{% endfor %}
+
+{% else %}
+{% set edit_cut, edit_heat = can_edit(sid, 'cut'), can_edit(sid, 'heat') and not st.heat_auto %}
+{% set show_cut, show_heat = can_view(sid, 'cut'), can_view(sid, 'heat') %}
+<div class="crumb"><a href="{{ url_for('blk.station_page', sid=sid) }}">{{ st.t }}</a> › {{ project.number }}</div>
+<div class="ord-head"><h1>{{ st.t }} · {{ project.number }}</h1>
+  <div class="lc-act">
+    <a class="btn sec bsm" href="{{ url_for('blk.station_export', sid=sid, project=project.id) }}">⬇ Excel</a>
+    {% if sid == 'tube' and edit_heat %}
+    <form method="post" action="{{ url_for('blk.tube_heat_pdf', project_id=project.id) }}" enctype="multipart/form-data" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="btn sec bsm" title="Отчёты раскроя труб (PDF, можно несколько): номер плавки трубы — в «Номер плавки» деталей. Сначала предпросмотр.">⇪ Плавки из PDF
+        <input type="file" name="file" accept=".pdf" multiple hidden onchange="this.form.submit()"></label>
+    </form>{% endif %}
+    {% if edit_cut and (all_done or manual_archive) %}
+    <form method="post" action="{{ url_for('blk.station_archive', sid=sid, project_id=project.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if manual_archive %}<input type="hidden" name="undo" value="1"><button class="btn sec bsm">Вернуть из архива</button>
+      {% elif not in_archive %}<button class="btn sec bsm" title="Часть проекта уйдёт из списка участка">Всё сделано — в архив</button>{% endif %}
+    </form>{% endif %}
+  </div>
+</div>
+<div class="sheet-hdr">
+  <span><i>Заказчик</i> {{ product.partner if product else '' }}</span>
+  {% if product and product.name %}<span><i>Изделие</i> {{ product.name }}</span>{% endif %}
+  {% if product and product.ship_date %}<span><i>Отгрузка</i> {{ product.ship_date }}</span>{% endif %}
+  {% if product and product.technologist_name %}<span><i>Технолог</i> {{ product.technologist_name }}</span>{% endif %}
+  {% if product and product.designer_name %}<span><i>Конструктор</i> {{ product.designer_name }}</span>{% endif %}
+</div>
+{% if st.req %}<div class="sheet-req">{{ st.req }}</div>{% endif %}
+
+{# счётчики — они же фильтры #}
+<div class="stat-pills">
+  {% for key, label, n in (('all', 'все', all_count), ('ready', 'можно делать', counts.ready), ('wait', 'ждут', counts.wait),
+                           ('p', 'в работе', counts.p), ('d', 'готово', counts.d)) %}
+  <a class="sp-i{{ ' on' if key == f and mats is none }}{{ ' hot' if key == 'ready' and n }}" href="{{ url_for('blk.station_page', sid=sid, project=project.id, f=key if key != 'all' else None) }}"><b>{{ n }}</b> {{ label }}</a>
+  {% endfor %}
+  {% if has_mat and all_count %}{% set mat_on = mats is not none %}<a class="sp-i{{ ' on' if mat_on }}" href="{{ url_for('blk.station_page', sid=sid, project=project.id) if mat_on else url_for('blk.station_page', sid=sid, project=project.id, view='mat') }}"
+     title="{{ 'Вернуться к ведомости' if mat_on else 'Какой профиль и пруток есть в этом проекте' }}">{{ '← Ведомость' if mat_on else '▦ Материал' }}</a>{% endif %}
+</div>
+
+{% if mats is not none %}
+<h2 style="margin:4px 0 4px">{{ 'Трубы и профиль в проекте' if sid == 'tube' else 'Прутки и профиль в проекте' }} <span class="mu sm">{{ mats|length }}</span></h2>
+<p class="mu sm" style="margin:0 0 8px">{% if sid == 'tube' %}Только то, что входит в зажим Ø220: круглая труба Ø20–Ø220, квадратная и
+  прямоугольная труба, уголок, швеллер, балки — по описанной окружности сечения. Больше — на пиле.{% else %}Все прутки, а также
+  трубы и профиль, которые не входят в зажим трубного лазера Ø220 (и круглая труба меньше Ø20).{% endif %}</p>
+{% if mats %}
+<div class="tw">
+<table class="lz sheet" style="width:auto">
+  <thead><tr><th>Вид</th><th>Профиль</th><th>Материал</th><th></th></tr></thead>
+  <tbody>
+  {% for m in mats %}
+    <tr><td class="mu sm nowrap">{{ m.kind }}</td><td class="nowrap"><b>{{ m.profile }}</b></td><td class="nowrap">{{ m.grade }}</td>
+      <td class="nowrap">{% if m.why %}<span class="opc" title="Сечение ≈ Ø{{ '%.0f'|format(m.d) if m.d else '?' }}">{{ m.why }}</span> {% endif %}{% if m.route_note %}<span class="chip s-w" title="В маршрутке позиция назначена на другой участок — проверьте">{{ m.route_note }}</span>{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}<div class="tw"><div class="empty">В этой части проекта нет такого материала.</div></div>{% endif %}
+{% elif rows %}
+<div class="tw scroll">
+<table class="lz sheet">
+  <thead><tr>{% for key, label in columns %}<th>{{ label }}</th>{% endfor %}
+    {% if show_heat %}<th title="{{ 'Подставляется из резки этой позиции (ЛР, ТЛ, пила, плазма, ножницы)' if st.heat_auto else 'Вносится при резке' }}">Номер плавки</th>{% endif %}
+    {{ cf_head(cfields) }}<th class="act-h">{{ st.verb }} / отметка</th></tr></thead>
+  <tbody>
+  {% for r in rows %}{% set op = r.op %}{% set s = status(r) %}
+    <tr id="r-{{ op.id }}" class="{{ 'done' if s == 'd' else ('wt' if s == 'wait' else '') }}">
+      {% for key, label in columns %}
+        {% if key == 'drawing' %}<td class="nowrap"><b>{{ r.drawing }}</b></td>
+        {% elif key == 'opcode' %}<td><b>{{ op.code_raw }}</b></td>
+        {% elif key == 'qty' %}<td class="c"><b>{{ r.qty|qty }}</b></td>
+        {% elif key == 'thick' %}<td class="c">{{ r.thick|qty if r.thick is not none else '' }}</td>
+        {% elif key in ('length', 'width') %}{# число — в строку; текст из маршрутки («заготовка учтена в поз.181») — переносится #}
+          {% if r[key] is number %}<td class="nowrap">{{ r[key]|qty }}</td>{% else %}<td class="txt">{{ r[key] or '' }}</td>{% endif %}
+        {% elif key == 'route' %}<td><div class="route">{% for code, state, cur in r.route %}<span class="{{ 'd' if state == 'd' }}{{ ' cur' if cur }}">{{ code }}</span>{% endfor %}</div></td>
+        {% elif key in ('next', 'prev') %}<td>{% if r[key] %}<span class="opc">{{ r[key] }}</span>{% endif %}</td>
+        {% elif key in ('sketch', 'note') %}<td class="mu sm">{{ r[key] or '' }}</td>
+        {% else %}<td>{{ r[key] if r[key] is not none else '' }}</td>{% endif %}
+      {% endfor %}
+      {% if show_heat %}<td class="nowrap">
+        {% if edit_heat %}
+        <form method="post" action="{{ url_for('blk.station_heat', sid=sid, op_id=op.id) }}" class="inl">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="f" value="{{ f if f != 'all' else '' }}">
+          <input type="text" class="ht" name="heat" value="{{ r.heat }}" maxlength="60" placeholder="№ плавки"
+                 aria-label="Номер плавки {{ r.comp.code }}" onchange="this.form.submit()">
+        </form>
+        {% elif r.heat %}{{ r.heat }}{% if r.heat_src %} <span class="opc" title="Номер плавки из резки {{ r.heat_src }} этой позиции">из {{ r.heat_src }}</span>{% endif %}
+        {% else %}<span class="mu">—</span>{% endif %}
+      </td>{% endif %}
+      {{ cf_cells(sid, cfields, cvals, op.id) }}
+      <td class="act-c">
+        <div class="mk">
+          {% set who = (op.done_by.display_name if op.done_by else (op.fact_worker ~ ' (из файла)' if op.fact_worker else '')) %}
+          <span class="chip {{ {'d': 's-d', 'p': 's-p', 'wait': 's-w'}.get(s, 's-p') }}" title="{{ who }}{% if op.done_at %}, {{ op.done_at|dt }}{% endif %}">
+            {%- if s == 'd' %}✓ готово{% elif s == 'p' %}в работе{% elif s == 'wait' %}ждёт {{ r.waits }}{% else %}можно делать{% endif -%}</span>
+          {% if show_cut %}<span class="mk-q">{{ r.done_qty|qty }} / {{ r.plan|qty }}</span>{% endif %}
+          {% set lk = locked(op) if edit_cut else none %}
+          {% if lk %}{# отметку занял другой рабочий — менять может он или мастер #}
+          <span class="mk-f" title="Отметил {{ lk.display_name }} — изменить может он или мастер"><input type="number" disabled aria-label="Занято: {{ lk.display_name }}">
+            <button class="btn bsm" disabled>🔒 {{ lk.display_name.split(' ')[0] }}</button></span>
+          {% elif edit_cut and s == 'wait' %}{# предыдущая операция не сделана — отметить нельзя #}
+          <span class="mk-f" title="Сначала: {{ r.waits }}"><input type="number" disabled aria-label="Ждёт {{ r.waits }}">
+            <button class="btn bsm" disabled>Отметить</button></span>
+          {% elif edit_cut %}
+          <form method="post" action="{{ url_for('blk.station_done', sid=sid, op_id=op.id) }}" class="mk-f">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="f" value="{{ f if f != 'all' else '' }}">
+            <input type="number" name="qty" min="0" max="{{ r.plan|qty }}" step="any" value="{{ r.plan|qty if s != 'd' else r.done_qty|qty }}"
+                   aria-label="Сколько сделано {{ r.comp.code }}">
+            {% if st.comment %}<input type="text" class="cmt" name="comment" value="{{ r.comment }}" maxlength="300"
+                   placeholder="Комментарий" aria-label="Комментарий {{ r.comp.code }}" style="min-width:160px">{% endif %}
+            <button class="btn bsm">Отметить</button>
+          </form>{% endif %}
+          {% if st.comment and r.comment and not edit_cut %}<div class="mu sm" title="Комментарий работника">💬 {{ r.comment }}</div>{% endif %}
+        </div>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% elif all_count %}
+<div class="tw"><div class="empty">Нет строк по выбранному фильтру.</div></div>
+{% else %}
+<div class="tw"><div class="empty">В этой части проекта нет деталей с работой {{ st.codes|join(', ') }}.</div></div>
+{% endif %}
+{% endif %}
+{% endblock %}

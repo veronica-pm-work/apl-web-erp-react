@@ -1,0 +1,230 @@
+{% extends "layout.html" %}
+{# «Права доступа» (IT). Два вида:
+   * по отделу (по умолчанию): слева — отделы (модулей / сотрудников), справа — выбранный отдел: его люди, модули
+     карточками по разделам меню (переключатели, «все в разделе»), живой предпросмотр «меню отдела», «скопировать
+     с отдела»; внизу — «Сохранить» со счётчиком изменений; сохраняется только этот отдел;
+   * таблица всех отделов (view=table) — общий обзор; шапка и первая колонка закреплены.
+   Пояснения — в руководстве (docs/11_manual, раздел 9.1). #}
+{% block title %}Права доступа · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head{{ ' hd-sticky' if view == 'table' }}"><h1>Права доступа</h1>
+  <div class="seg small">
+    <a class="fl{{ ' on' if view == 'dept' }}" href="{{ url_for('admin.rights', dept=dept) }}">По отделу</a>
+    <a class="fl{{ ' on' if view == 'table' }}" href="{{ url_for('admin.rights', view='table') }}">Таблица всех отделов</a>
+  </div>
+  {% if view == 'table' %}<div class="hd-save"><span class="mu" id="adm-n">Изменений нет</span><button class="btn" id="adm-b" form="adm-f" disabled>Сохранить</button></div>{% endif %}
+</div>
+
+{# видимость для руководителя проекта (24.11.2026): одна настройка для всех экранов #}
+<form method="post" action="{{ url_for('admin.rights_visibility') }}" class="box lg-f" style="margin:0 0 12px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label class="ws-chk"><input type="checkbox" name="on" value="1"{{ ' checked' if pm_own }} onchange="this.form.submit()">
+    Руководитель проекта видит только свои заказы и ничьи (без руководителя проекта)</label>
+  <span class="mu sm">Сводная, плановые даты, изделия в производстве, диаграммы, риски, архив, журнал ОТК, календарь.
+    Маркетинг и остальные отделы видят всё.</span>
+</form>
+{# Сколько показывать выполненное (24.11.2026): задачи и «отгружено»; старше — только в базе #}
+<form method="post" action="{{ url_for('admin.rights_done_months') }}" class="box lg-f" style="margin:0 0 12px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label for="done-m"><b>Сколько месяцев показывать выполненное</b></label>
+  <input type="number" id="done-m" name="months" min="1" max="60" value="{{ done_months }}" style="width:80px">
+  <button class="btn bsm">Сохранить</button>
+  <span class="mu sm">Выполненные задачи («Мои задачи», «Готово», «Поручения моим людям», календарь), «Отгрузка → отгружено», детали ВК «Готово» / «отданы в бригаду».
+    Что старше — остаётся в базе и в архиве проектов, в списках не показывается. По умолчанию 4.</span>
+</form>
+{# «Добавить в заказ» (25.11.2026): через N дней — напоминание и право решать у руководителя ТО #}
+<form method="post" action="{{ url_for('admin.rights_oadd_days') }}" class="box lg-f" style="margin:0 0 12px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label for="oadd-d"><b>«Добавить в заказ»: через сколько дней</b></label>
+  <input type="number" id="oadd-d" name="days" min="0" max="60" value="{{ oadd_days }}" style="width:80px">
+  <button class="btn bsm">Сохранить</button>
+  <span class="mu sm">Изделие (BOM или маршрутка «в обход») ждёт решения руководителя проекта (нет его — маркетинга). Через столько
+    дней — одно напоминание, и добавить в заказ может руководитель технологического отдела. 0 — он может сразу. По умолчанию 2.</span>
+</form>
+{# «Канбан отдела» (24.11.2026): кому включён — по ролям и выключатель у каждого человека #}
+<details class="box bfold wide" id="dkb" style="margin:0 0 12px"><summary><b>Канбан отдела — кому включён</b>
+  <span class="mu">{{ dkb_vis.granted|length }} рол. · включён у {{ dkb_vis.users|length - dkb_vis.off|length }} чел.{{ ' · выключен лично у ' ~ dkb_vis.off|length if dkb_vis.off }}</span></summary>
+<form method="post" action="{{ url_for('admin.rights_dkb') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p class="mu sm">Галочка у роли — канбан у всех с этой ролью (руководители отделов, мастер, снабжение…). Снять у
+    одного человека — выключатель в списке ниже: у остальных с той же ролью канбан остаётся.</p>
+  <p><b>Роли и отделы</b><br>{% for code, name in dkb_vis.units %}<label class="ws-chk"><input type="checkbox" name="role" value="{{ code }}"{{ ' checked' if code in dkb_vis.granted }}> {{ name }}</label>
+  {% endfor %}</p>
+  {% if dkb_vis.users %}
+  <table class="lz adm-mail"><thead><tr><th>Сотрудник</th><th>Включён</th></tr></thead><tbody>
+  {% for u in dkb_vis.users %}<tr><td>{{ u.display_name }} <span class="mu sm">· {{ u.username }}</span></td>
+    <td><input type="hidden" name="shown" value="{{ u.id }}"><label class="ws-chk"><input type="checkbox" name="on" value="{{ u.id }}"{{ ' checked' if u.id not in dkb_vis.off }} aria-label="Канбан отдела у {{ u.display_name }}"> вкл.</label></td></tr>{% endfor %}
+  </tbody></table>{% endif %}
+  <p><button class="btn bsm">Сохранить «Канбан отдела»</button></p>
+</form>
+</details>
+{# BOM (24.11.2026): кому видны все BOM без цепочки «конструктор / технолог → Показать» #}
+<details class="box bfold wide" style="margin:0 0 12px"><summary><b>BOM — кто видит все BOM</b>
+  <span class="mu">{{ bom_vis.depts|length }} отд. · {{ bom_vis.users|length }} польз.</span></summary>
+<form method="post" action="{{ url_for('admin.rights_bom') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <p class="mu sm">Без отметок действует цепочка: BOM конструктора / РП — после «Отправить в технологический отдел»;
+    BOM технолога — после «Показать». Отмеченные видят все BOM сразу (кроме чужого архива). Модуль BOM в меню включается
+    отдельно: отделу — галочкой «Загрузка проекта BOM» ниже, человеку — «своими закладками» в «Пользователях и паролях».</p>
+  <p><b>Отделы</b><br>{% for d in depts %}<label class="ws-chk"><input type="checkbox" name="dept" value="{{ d.code }}"{{ ' checked' if d.code in bom_vis.depts }}> {{ d.name }}</label>
+  {% endfor %}</p>
+  <p><label for="bom-u"><b>Пользователи</b></label><br>
+    <select id="bom-u" name="user" multiple size="8" style="min-width:320px">
+      {% for u in bom_vis.all_users %}<option value="{{ u.id }}"{{ ' selected' if u.id in bom_vis.users }}>{{ u.display_name }} · {{ u.username }}</option>{% endfor %}
+    </select><br><span class="mu sm">несколько — с Ctrl</span></p>
+  <button class="btn bsm">Сохранить видимость BOM</button>
+</form>
+</details>
+{# карточка заказа (24.11.2026): что показывать всем — вкладки и редкие действия «⋯ Ещё» #}
+{% set ou, ou_off = order_ui %}
+<details class="box bfold wide" style="margin:0 0 12px"><summary><b>Карточка заказа</b> <span class="mu">что показывать: вкладки и редкие действия (скрыто: {{ ou_off|length }})</span></summary>
+<form method="post" action="{{ url_for('admin.rights_order_ui') }}" class="lg-f" style="flex-wrap:wrap">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% for k, title in ou %}<label class="ws-chk"><input type="checkbox" name="show" value="{{ k }}"{{ ' checked' if k not in ou_off }}> {{ title }}</label>{% endfor %}
+  <button class="btn bsm">Сохранить</button>
+  <span class="mu sm">Права на сами действия не меняются — скрывается только кнопка или вкладка. «Что мне сделать» и «ITP» скрыть нельзя.</span>
+</form></details>
+
+{% if view == 'dept' %}
+<div class="rg">
+  {# ---------- отделы ---------- #}
+  <nav class="rg-depts" aria-label="Отделы">
+    <input type="search" class="ofind" id="rg-dq" placeholder="Найти отдел" aria-label="Найти отдел">
+    {% for d in depts %}{% set is_h = d.code in heads %}
+      <a class="rg-d{{ ' on' if d.code == dept }}{{ ' rg-sub' if is_h }}" href="{{ url_for('admin.rights', dept=d.code) }}" data-s="{{ d.name|lower }}">
+        <b>{{ '↳ ' if is_h }}{{ d.name }}</b>
+        <span class="mu sm">{{ 'роль · ' if is_h }}{{ n_mods[d.code] }} модулей · {{ people[d.code]|length }} сотр.</span>
+      </a>
+      {% for s in sgs.get(d.code, []) %}
+      <a class="rg-d rg-sub{{ ' on' if sg and s.id == sg.id }}" href="{{ url_for('admin.rights', sg=s.id) }}" data-s="{{ (d.name ~ ' ' ~ s.name)|lower }}">
+        <b>↳ {{ s.name }}</b>
+        <span class="mu sm">подгруппа · {{ s.modules|length or 'как у отдела' }}{{ ' модулей' if s.modules }} · {{ sg_people[s.id]|length }} сотр.</span>
+      </a>
+      {% endfor %}
+    {% endfor %}
+  </nav>
+
+  {# ---------- выбранный отдел / профиль начальника / подгруппа ---------- #}
+  {% if unit %}
+  {% set custom = unit.people|selectattr('custom_modules')|list %}
+  <form method="post" action="{{ unit.save }}" class="rg-main" id="rg-f">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="rg-head">
+      <h2>{{ unit.name }} <span class="mu sm">{{ unit.sub }}</span></h2>
+      <div class="rg-people">
+        {% for u in unit.people %}<a class="person{{ ' own' if u.custom_modules }}" href="{{ url_for('admin.user_edit', user_id=u.id) }}"
+           title="{{ u.username }}{{ ' — свои закладки: эти галочки на него не действуют' if u.custom_modules }}">{{ u.full_name or u.username }}{{ ' ★' if u.custom_modules }}</a>
+        {% else %}<span class="mu sm">{{ 'в подгруппе никого — добавьте в карточке сотрудника' if sg else 'никого' }}</span>{% endfor %}
+      </div>
+      {% if custom %}<div class="sheet-req">★ У {{ custom|length }} сотрудник{{ 'а' if custom|length > 1 else 'а' }} «свои закладки» — эти галочки на них не действуют (меняются в карточке сотрудника).</div>{% endif %}
+      {% if sg and not saved %}<div class="sheet-req">У подгруппы нет своих закладок — её сотрудники видят закладки отдела. Отметьте модули и сохраните.</div>{% endif %}
+      <div class="rg-tools">
+        <label class="mu sm">Скопировать с отдела
+          <select class="adm-sel" onchange="if (this.value) location.href = '{{ unit.here }}&copy=' + this.value">
+            <option value="">—</option>{% for d in depts if d.code != dept %}<option value="{{ d.code }}"{{ ' selected' if d.code == copy }}>{{ d.name }}</option>{% endfor %}
+          </select></label>
+        {% if copy %}<span class="chip s-p">галочки взяты с другого отдела — проверьте и сохраните</span>
+          <a class="lc-undo" href="{{ unit.here }}">отменить</a>{% endif %}
+        <a class="lc-undo" href="{{ url_for('admin.templates') }}" style="margin-left:auto">колонки модулей → «Шаблоны модулей»</a>
+      </div>
+    </div>
+
+    <div class="rg-body">
+      <div class="rg-cards">
+        {% for sec, mods in groups %}
+        <section class="rg-card">
+          <header><b>{{ sec }}</b>
+            <label class="mu sm rg-all"><input type="checkbox" class="rg-secall"> все</label></header>
+          {% for m in mods %}
+          <label class="rg-m{{ ' rg-was' if m.id in saved }}">
+            <input type="checkbox" name="mod" value="{{ m.id }}" data-t="{{ m.t }}" data-sec="{{ sec }}" data-v0="{{ 1 if m.id in saved else 0 }}"{{ ' checked' if m.id in mine }}>
+            <span class="rg-sw" aria-hidden="true"></span><span>{{ m.t }}</span>
+          </label>
+          {% endfor %}
+        </section>
+        {% endfor %}
+      </div>
+      <div class="rg-side">
+        <aside class="rg-prev" aria-label="Меню отдела">
+          <div class="mu sm">Так выглядит меню {{ 'подгруппы' if sg else 'отдела' }}</div>
+          <div id="rg-menu"></div>
+          <div class="mu sm" id="rg-empty" hidden>Меню пустое — отдел ничего не видит.</div>
+        </aside>
+        <div class="adm-save rg-save"><span class="mu" id="rg-n">Изменений нет</span>
+          <button class="btn" id="rg-b" disabled title="Сохранить права: {{ unit.name }}">Сохранить</button></div>
+      </div>
+    </div>
+  </form>
+  {% endif %}
+</div>
+<script>
+(function () {
+  var f = document.getElementById("rg-f");
+  var dq = document.getElementById("rg-dq");
+  if (dq) dq.oninput = function () { var s = dq.value.trim().toLowerCase();
+    document.querySelectorAll(".rg-d").forEach(function (a) { a.hidden = s && a.dataset.s.indexOf(s) < 0; }); };
+  if (!f) return;
+  var boxes = f.querySelectorAll("input[name=mod]"), dirty = false;
+  function render() {
+    var k = 0, menu = {}, order = [];
+    boxes.forEach(function (b) {
+      var ch = (b.checked ? "1" : "0") !== b.dataset.v0; k += ch;
+      b.closest(".rg-m").classList.toggle("adm-ch", ch);
+      if (b.checked) { if (!menu[b.dataset.sec]) { menu[b.dataset.sec] = []; order.push(b.dataset.sec); } menu[b.dataset.sec].push(b.dataset.t); }
+    });
+    f.querySelectorAll(".rg-card").forEach(function (c) {
+      var all = c.querySelectorAll("input[name=mod]"), on = c.querySelectorAll("input[name=mod]:checked").length;
+      var sa = c.querySelector(".rg-secall"); sa.checked = on === all.length; sa.indeterminate = on > 0 && on < all.length;
+      c.classList.toggle("rg-on", on > 0);
+    });
+    var html = "";
+    order.forEach(function (s) { html += '<div class="rg-ms">' + s + "</div>" + menu[s].map(function (t) { return '<div class="rg-mi">' + t + "</div>"; }).join(""); });
+    document.getElementById("rg-menu").innerHTML = html;
+    document.getElementById("rg-empty").hidden = order.length > 0;
+    dirty = k > 0 || {{ 'true' if copy else 'false' }};
+    document.getElementById("rg-b").disabled = !dirty;
+    var n = document.getElementById("rg-n");
+    n.textContent = k ? "Изменений: " + k : "Изменений нет"; n.classList.toggle("adm-n-on", k > 0);
+  }
+  f.addEventListener("change", function (e) {
+    if (e.target.classList.contains("rg-secall"))
+      e.target.closest(".rg-card").querySelectorAll("input[name=mod]").forEach(function (b) { b.checked = e.target.checked; });
+    render();
+  });
+  f.addEventListener("submit", function () { dirty = false; });
+  window.addEventListener("beforeunload", function (e) { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+  render();
+})();
+</script>
+
+{% else %}
+{# ---------- таблица всех отделов ---------- #}
+<div class="ord-bar">
+  <input type="search" class="ofind" id="adm-q" placeholder="Найти модуль" aria-label="Найти модуль">
+  <span class="mu sm">отдел — щелчок по названию колонки</span>
+</div>
+<form method="post" action="{{ url_for('admin.rights_save') }}" id="adm-f">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="adm-wrap">
+  <table class="adm-m" id="adm-t">
+    <thead><tr><th class="adm-c0">Модуль</th>{% for d in depts %}<th title="{{ d.name }}"><a href="{{ url_for('admin.rights', dept=d.code) }}"><span>{{ d.name }}</span></a></th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for sec, mods in groups %}
+      <tr class="adm-sec"><td class="adm-c0">{{ sec }}</td><td colspan="{{ depts|length }}"></td></tr>
+      {% for m in mods %}
+      <tr data-s="{{ (sec ~ ' ' ~ m.t)|lower }}"><td class="adm-c0"><b>{{ m.t }}</b></td>
+        {% for d in depts %}
+          <td><input type="checkbox" name="acc" value="{{ m.id }}:{{ d.code }}"{% if (m.id, d.code) in granted %} checked{% endif %}
+                 aria-label="{{ d.name }}: {{ m.t }}" title="{{ d.name }}: {{ m.t }}"></td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</form>
+{% include "_adm_matrix.html" %}
+{% endif %}
+{% endblock %}

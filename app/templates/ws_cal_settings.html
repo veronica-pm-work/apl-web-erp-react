@@ -1,0 +1,42 @@
+{% extends "layout.html" %}
+{# «Рабочее пространство → Что показывать в календаре»: виды событий из базы (переключатели, как в «Правах доступа»
+   у IT) и какие проекты — все в работе или только «мои». Настройка личная (Setting ws.cal.<user_id>). #}
+{% block title %}Календарь: что показывать · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{{ url_for('ws.home', v='cal') }}">← Главная</a></div>
+<form method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="ord-head"><h1>Что показывать в календаре</h1><span class="mu">события из базы добавляются сами — выберите, какие</span></div>
+<div class="stat-pills hd-sticky">
+  <span class="sp-i"><b>{{ cfg.kinds|length }}</b> из {{ kinds|length }} включено</span>
+  <div class="hd-save"><button class="btn">Сохранить</button></div>
+</div>
+<div class="cs-grid">
+  <section class="rg-card cs-card">
+    <header><b>События</b><label class="mu sm rg-all"><input type="checkbox" id="cs-all"> все</label></header>
+    {% for k, t, _, hint in kinds %}
+    <label class="rg-m cs-m">
+      <input type="checkbox" name="k_{{ k }}" value="1"{{ ' checked' if k in cfg.kinds }}>
+      <span class="rg-sw" aria-hidden="true"></span>
+      <span class="cs-t"><i class="ws-lg {{ k }}"></i><b>{{ t }}</b><span class="mu sm">{{ hint }}</span></span>
+    </label>
+    {% endfor %}
+  </section>
+  <section class="rg-card cs-card">
+    <header><b>Проекты</b></header>
+    <label class="cs-r"><input type="radio" name="scope" value="all"{{ ' checked' if cfg.scope != 'mine' }}>
+      <span><b>Все части проектов в работе</b><span class="mu sm">события всех незавершённых частей проектов</span></span></label>
+    <label class="cs-r"><input type="radio" name="scope" value="mine"{{ ' checked' if cfg.scope == 'mine' }}>
+      <span><b>Только мои</b><span class="mu sm">где вы в «Команде проекта» руководителем проекта</span></span></label>
+    <p class="mu sm cs-note">Задачи и риски — всегда только ваши. Те же настройки действуют для «⬇ В Google Календарь».</p>
+  </section>
+</div>
+</form>
+<script>
+(function () { var all = document.getElementById("cs-all"), boxes = document.querySelectorAll(".cs-m input");
+  function upd() { all.checked = [].every.call(boxes, function (b) { return b.checked; }); }
+  all.onchange = function () { boxes.forEach(function (b) { b.checked = all.checked; }); };
+  boxes.forEach(function (b) { b.onchange = upd; }); upd(); })();
+</script>
+{% endblock %}

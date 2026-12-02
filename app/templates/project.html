@@ -1,0 +1,784 @@
+{% extends "layout.html" %}
+{% from "_fields.html" import cf_head, cf_cells with context %}
+{% from "_ui.html" import bar, state_chip %}
+{% from "_cards.html" import mini %}
+{% import "_materials.html" as mm %}
+{% block title %}Проект №{{ project.number }} · APL Production{% endblock %}
+{% block content %}
+{% from "_team.html" import team_block with context %}
+{# Краткий вид — у кого нет состава изделия и нет действий кооперации (руководитель производства, координатор):
+   изделие, ход проекта и простой список деталей ВК. Данные изделия — тем, кто видит состав или краткий вид. #}
+{% set brief = not show_production and not (can_sheet or can_order or can_receive or can_inspect or can_issue or is_tech) %}
+{% set pr0 = project.products[0] if project.products and (show_production or brief) else none %}
+<div class="crumb"><a href="{{ back[1] }}">← {{ back[0] }}</a></div>
+
+{# ---------- шапка проекта: главное в одном блоке ---------- #}
+<section class="pcard">
+  <div class="pcard-top">
+    <div>
+      <h1>Проект №{{ project.number }}</h1>
+      <div class="pcard-sub">
+        {% if pr0 %}<b>{{ pr0.name or pr0.code }}</b>{% if pr0.partner %} · {{ pr0.partner }}{% endif %}{% endif %}
+        {{ state_chip(stats) }}
+        {% if light %}<span class="lt-chip {{ light.c }}" data-tip="{{ light.why|join('; ') if light.why else 'всё по плану' }}"><span class="lt {{ light.c }}"></span>{{ {'red': 'риск срыва срока', 'yellow': 'нужно внимание', 'green': 'по плану'}[light.c] }}</span>{% endif %}
+        {% if not (show_production or brief) %}
+        {% elif project.launch %}<span class="chip s-w">в производстве с {{ (project.launch.launched_at|dt).split(' ')[0] }}</span>
+        {% elif project.products %}<span class="chip s-w">не запущен в производство</span>{% endif %}
+        {% if project.products and project.release is none %}<span class="chip s-p" title="Мастер и руководитель производства не видят проект, пока технолог не нажмёт «Чертежи выданы в производство»">чертежи не выданы в производство</span>{% endif %}
+        {% if project.itp_link %}<a class="chip s-i" href="{{ url_for('itp.view', itp_id=project.itp_link.itp_id) }}" title="Карточка заказа: команда, ITP, изделия, даты, Progress report">заказ {{ project.itp_link.itp.number }}</a>
+        {% else %}<a class="chip s-l" href="#order">заказ не привязан</a>{% endif %}
+        {% set oa = project.order_add %}{# «Добавить в заказ» (25.11.2026) #}
+        {% if oa and oa.pending %}<span class="chip s-p" title="Решает руководитель проекта заказа (нет его — маркетинг или руководитель технологического отдела)">ждёт «Добавить в заказ»</span>
+        {% elif oa and oa.decision == 'reject' %}<span class="chip s-l" title="{{ oa.decided_by.display_name if oa.decided_by else '' }}, {{ (oa.decided_at|dt)[:16] }}{{ ': ' ~ oa.note if oa.note }}">добавление в заказ отклонено{{ ': ' ~ oa.note if oa.note }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="pcard-act">
+      {% if is_tech and project.products %}{# выдача чертежей в производство (технолог, 23.11.2026) #}
+      <form method="post" action="{{ url_for('main.project_release', project_id=project.id) }}" class="inl">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if project.release is none %}{% set blockers = release_blockers %}
+          <button class="btn bsm"{% if blockers %} disabled title="У {{ blockers }} позиций нет ни одной работы"{% endif %}
+                  onclick="return confirm('Чертежи выданы в производство? Мастер и руководитель производства увидят проект и получат письмо.')">Чертежи выданы в производство</button>
+        {% elif project.launch is none %}<input type="hidden" name="undo" value="1">
+          <button class="lc-undo" title="Пока мастер не отправил в производство" onclick="return confirm('Снять с производства? Мастер и руководитель производства перестанут видеть проект.')">снять с производства</button>{% endif %}
+      </form>{% endif %}
+      {% if can_report %}<details class="more rep-more"><summary class="btn sec bsm" title="Отчёт заказчику о статусе проекта (Excel): готовность по этапам, вехи, прогноз. Скачайте и отправьте сами"><span class="ic" aria-hidden="true">↓</span>Отчёт заказчику</summary>
+        <div class="more-menu"><a href="{{ url_for('ws.customer_report', project_id=project.id) }}">Excel на русском</a><a href="{{ url_for('ws.customer_report', project_id=project.id, lang='en') }}">Excel in English</a></div></details>{% endif %}
+      {% if show_production or can_xls or (stats.completed and can_parch) %}<a class="btn sec bsm" href="{{ url_for('main.export', project=project.id) }}"
+         title="Excel в оформлении «Контроля производства»: кто и когда сделал каждую работу"><span class="ic" aria-hidden="true">↓</span>{{ 'Архив проекта' if stats.completed else 'Контроль производства' }}</a>{% endif %}
+      {% if is_tech %}
+      <a class="btn sec bsm" href="{{ url_for('main.start_order' if current_user.role == 'techhead' else 'main.projects') }}"
+         title="Обновить маршрут этого проекта или дозагрузить в него компоненты: маршрутка Excel («Маршрут по компонентам», «Маршрут по операциям», «Контроль производства») или PDF «Traceability List». Выполненные работы не сбрасываются."><span class="ic" aria-hidden="true">↑</span>Маршрут</a>
+      <form method="post" action="{{ url_for('mat.upload', project_id=project.id) }}" enctype="multipart/form-data" class="inl">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="btn sec bsm" title="Excel «Итоги по материалам» из учётной системы: сколько материала уйдёт на проект"><span class="ic" aria-hidden="true">↑</span>Материалы
+          <input type="file" name="file" accept=".xlsx" hidden onchange="this.form.submit()"></label>
+      </form>
+      {% if current_user.role == 'technologist' %}{# удалить проект — только технолог #}
+      <details class="more"><summary class="fl" title="Другие действия">⋯</summary>
+        <div class="more-menu">
+          <form method="post" action="{{ url_for('main.project_delete', project_id=project.id) }}"
+                onsubmit="return confirm('Удалить проект №{{ project.number }} со всеми изделиями, позициями, деталями и файлами? Действие необратимо.')">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn dg">Удалить проект</button>
+          </form>
+        </div>
+      </details>
+      {% endif %}
+      {% endif %}
+    </div>
+  </div>
+  <div class="pcard-info">
+    {# № заказа и дробь — плитки; маркетинг, РП, главный технолог исправляют (и в запущенном изделии) #}
+    {% set on = project.itp_link.itp.number if project.itp_link else order_base(project.number) %}
+    {% set fr = project.number[order_base(project.number)|length + 1:] %}
+    <div id="order"><span>Заказ</span><b>{% if project.itp_link %}<a href="{{ url_for('itp.view', itp_id=project.itp_link.itp_id) }}">{{ on }}</a>{% else %}{{ on }} <span class="chip s-l">не привязан</span>{% endif %}</b>
+      {% if can_relink %}<details class="more"><summary class="lnk sm">{{ 'изменить' if project.itp_link else 'привязать к заказу' }}</summary>
+        <form method="post" action="{{ url_for('main.project_order', project_id=project.id) }}" class="more-menu lg-f">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label class="mu sm">№ заказа <input type="text" name="order_no" value="{{ on }}" maxlength="20" style="width:110px" required></label>
+          <label class="mu sm">Дробь <input type="text" name="frac" value="{{ fr }}" maxlength="20" style="width:70px"></label>
+          <button class="btn bsm">Сохранить</button></form></details>{% endif %}</div>
+    <div><span>Дробь</span><b>{{ fr or '—' }}</b></div>
+    {% if pr0 %}
+      {% for label, value in (('Заказ партнёра', pr0.partner_order), ('Дата отгрузки', pr0.ship_date),
+                              ('Срок изготовления', project.work_order.deadline.strftime('%d.%m.%Y') if project.work_order and project.work_order.deadline else '')) %}
+        {% if value %}<div title="{{ label }}: {{ value }}"><span>{{ label }}</span><b>{{ value }}</b></div>{% endif %}
+      {% endfor %}
+    {% endif %}
+    <div><span>Загружен</span><b>{{ (project.created_at|dt).split(' ')[0] }}</b>{% if project.created_by %}<i>{{ project.created_by.display_name }}</i>{% endif %}</div>
+  </div>
+  {# ход проекта: мини-полосы, как в карточках заказов #}
+  <div class="ocard-prog pprog2">
+    {% for label, a, what in progress %}{% if a[1] and (show_production or brief or label == 'Детали ВК') %}
+      {{ mini(label, a, what) }}
+    {% endif %}{% endfor %}
+  </div>
+</section>
+
+{% if itp_note %}{# требования ITP заказа #}
+<section class="box ndt-note">
+  <div class="ndt-h"><b>Требования ITP</b><a class="mu sm" href="{{ url_for('itp.view', itp_id=itp_note.itp.id, tab='plan') }}">заказ {{ itp_note.itp.number }}</a></div>
+  {% if itp_note.off %}<span class="chip s-w">ITP не нужен</span>
+  {% elif itp_note.c %}<div class="ndt-kv"><div><span>Пунктов контроля</span><b>{{ itp_note.c.total }}</b></div><div><span>Выполнение</span><b>{{ itp_note.c.pct }}%</b></div>
+    <div><span>Открытые H покупателя</span><b>{{ itp_note.c.h }}</b></div><div><span>Открытые W покупателя</span><b>{{ itp_note.c.w }}</b></div><div><span>NCR</span><b>{{ itp_note.c.ncr }}</b></div></div>
+  {% else %}<span class="chip s-p">ITP заказа не заполнен</span>{% endif %}
+</section>
+{% endif %}
+{% if ndt_note %}{# данные карты NDT, загруженной конструктором / инженером по сварке — как комментарий к проекту #}
+<section class="box ndt-note">
+  <div class="ndt-h"><b>Требования NDT</b><span class="mu sm">{{ ndt_note.by }}, {{ ndt_note.at }}</span></div>
+  <div class="ndt-kv">{% for k, v in ndt_note.rows %}<div><span>{{ k }}</span><b>{{ v }}</b></div>{% endfor %}</div>
+</section>
+{% endif %}
+{% if heats.total %}{# номера плавок: позиции с резкой заготовки (ЛР, ТЛ, П, ПЛА, Н); выгрузка — когда заполнены все #}
+<details class="box bfold" id="heatsb">
+  <summary><b>Плавки: {{ heats.filled }} из {{ heats.total }} заполнено</b>
+    {% if heats.complete %}<span class="chip s-d">все заполнены</span>{% else %}<span class="chip s-p">без плавки: {{ heats.missing|length }}</span>{% endif %}
+    {% if heats.vko[1] %}<span class="mu sm" title="ВКО — входной контроль материала (сертификаты, плавки)">ВКО: {{ heats.vko[0] }} из {{ heats.vko[1] }}</span>{% endif %}
+    <span class="sp"></span>
+    {% if can_heats %}{% if heats.complete %}<a class="btn bsm" href="{{ url_for('main.route_heats', project_id=project.id) }}" onclick="event.stopPropagation()">⬇ Выгрузить маршрутку с плавками</a>
+    {% else %}<button class="btn bsm" disabled title="Станет доступна, когда номера плавок внесут у всех позиций">⬇ Выгрузить маршрутку с плавками</button>{% endif %}{% endif %}
+  </summary>
+  {% if heats.missing %}
+  <div class="tw"><table>
+    <thead><tr><th>Изделие</th><th>№ комп.</th><th>Позиция</th><th>Материал</th><th>Где вносят</th></tr></thead>
+    <tbody>{% for pr, c in heats.missing %}
+    <tr><td class="mu">{{ pr.code }}</td><td>{{ c.nr }}</td><td><b>{{ c.code }}</b>{% if c.name %}<div class="mu sm">{{ c.name }}</div>{% endif %}</td>
+      <td class="mu sm">{{ c.material or '' }}</td>
+      <td class="mu sm">{{ c.ops_sorted|selectattr('code', 'in', ['ЛР', 'ТЛ', 'П', 'ПЛА', 'ПЛР', 'Н'])|map(attribute='code_raw')|join(', ') }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="mu sm">Номера плавок внесены у всех позиций с резкой заготовки. Покупным, поставке заказчика и сборкам плавка не нужна.</p>{% endif %}
+</details>
+{% endif %}
+{# риски и документы проекта («Рабочее пространство») — в любом виде карточки, у кого есть модули #}
+{% if proj_risks is not none %}{% set open_r = proj_risks|selectattr('is_open')|list %}
+<details class="box bfold" id="risksb">{# свёрнут всегда (дизайн 41); главное — в строке: открытых и критических #}
+  <summary><b>Риски проекта</b><span class="mu">{% if open_r %}открытых: {{ open_r|length }}{% else %}открытых нет{% endif %}</span>
+    {% set crit_n = open_r|selectattr('score', 'ge', 15)|list|length %}{% if crit_n %}<span class="chip s-l">⚠ критических: {{ crit_n }}</span>{% endif %}</summary>
+  {% for r in proj_risks %}
+  <div class="prk {{ r.level[0] if r.is_open else 'closed' }}">
+    <span class="rk-score {{ r.level[0] }}" title="Вероятность {{ r.probability }} × влияние {{ r.impact }}"><b>{{ r.score }}</b><i>{{ r.probability }}×{{ r.impact }}</i></span>
+    <span class="prk-t"><b>{{ r.title }}</b>{% if r.auto %} <span class="chip s-w">авто</span>{% endif %}
+      <span class="mu sm">{{ r.category }}{% if r.owner %} · {{ r.owner.display_name }}{% endif %}{% if r.due %} · срок мер {{ r.due.strftime('%d.%m') }}{% endif %}</span>
+      {% if r.mitigation %}<span class="sm">{{ r.mitigation }}</span>{% endif %}</span>
+    <span class="chip s-w">{{ r.status_label }}</span>
+    <a class="lc-undo" href="{{ url_for('ws.risks', edit=r.id, _anchor='rk-form') }}">изменить</a>
+  </div>
+  {% else %}<p class="mu sm">Рисков пока нет.</p>{% endfor %}
+  <p><a class="btn sec bsm" href="{{ url_for('ws.risks', new=1, project=project.id, _anchor='rk-form') }}">＋ Риск к проекту</a></p>
+</details>
+{% endif %}
+{% if ship_pack is not none %}{% set ready = ship_pack|selectattr(1, 'sameas', true)|list|length %}{% set need = ship_pack|rejectattr(1, 'none')|list|length %}
+<details class="box bfold" id="shipdocs">
+  <summary><b>Документы на отгрузку</b><span class="mu">готово {{ ready }} из {{ need }}</span>{% if ready < need %}<span class="chip s-p">не хватает: {{ need - ready }}</span>{% endif %}</summary>
+  {% for t, ok, detail, dtype in ship_pack %}
+  <div class="sp-row {{ 'ok' if ok else ('na' if ok is none else 'no') }}">
+    <span class="sp-ic">{{ '✓' if ok else ('–' if ok is none else '!') }}</span>
+    <span class="sp-t"><b>{{ t }}</b><span class="mu sm">{{ detail }}</span></span>
+    {% if dtype and not ok %}<a class="lc-undo" href="{{ url_for('ws.reg_list', key='documents', new=1, project=project.number, doc_type=dtype, _anchor='ws-form') }}">＋ добавить</a>{% endif %}
+  </div>
+  {% endfor %}
+</details>
+{% endif %}
+{% if proj_docs is not none %}
+<details class="box bfold" id="docsb"{{ ' open' if proj_docs }}>
+  <summary><b>Документы проекта</b><span class="mu">{{ proj_docs|length if proj_docs else 'пока нет' }}</span></summary>
+  {% if proj_docs %}
+  <div class="tw scroll"><table class="lz sheet">
+    <thead><tr><th>Документ</th><th>Тип</th><th>Номер</th><th>Получен</th><th>Статус</th><th>Файл / ссылки</th></tr></thead>
+    <tbody>{% for d in proj_docs %}<tr><td><b>{{ d.name }}</b>{% if d.description %}<div class="mu sm">{{ d.description }}</div>{% endif %}</td>
+      <td>{{ d.doc_type }}</td><td>{{ d.number }}</td><td class="nowrap">{{ d.received.strftime('%d.%m.%Y') if d.received else '' }}</td>
+      <td>{% if d.status %}<span class="chip s-w">{{ d.status }}</span>{% endif %}</td>
+      <td class="nowrap">{% if d.stored_name %}<a href="{{ url_for('ws.doc_file', oid=d.id) }}">📄 файл</a> {% endif %}{% if d.link %}<a href="{{ d.link }}" target="_blank" rel="noopener">ссылка</a> {% endif %}{% if d.gdrive %}<a href="{{ d.gdrive }}" target="_blank" rel="noopener">Drive</a>{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+  <p><a class="btn sec bsm" href="{{ url_for('ws.reg_list', key='documents', new=1, project=project.number, _anchor='ws-form') }}">＋ Документ к проекту</a></p>
+</details>
+{% endif %}
+{% set mat_tab = mat is not none and (is_tech or show_production) or is_tech %}
+{% if mat and not mat_tab %}{# итоги материалов одной строкой — руководство, маркетинг, снабжение, мастер #}
+<details class="box bfold" id="matb">
+  <summary><b>Материалы</b>
+    <span class="mu">{% for g in mat.groups|selectattr('main')|list %}{{ g.group }} {{ g.main[0]|amt }} {{ g.main[1] }}{{ ' · ' if not loop.last }}{% endfor %}</span></summary>
+  <p class="mu" style="margin-top:0">Итоги по материалам · {{ mat.by }}, {{ mat.at }}</p>
+  {{ mm.tiles(mat.groups) }}
+  {{ mm.groups_list(mat.groups, "matb-g") }}
+</details>
+{% endif %}
+
+{% if (otk_entries or can_include) and can_view('otkj', 'plan') and (brief or can_plan or can_include) and can_view('pcard', 'b_otk') %}{# блок скрывает IT: право «Плановая дата проверки ОТК» #}
+{% set cnt = namespace(wait=0) %}{% for e in otk_entries %}{% if not e.qc_at %}{% set cnt.wait = cnt.wait + 1 %}{% endif %}{% endfor %}
+<details class="box bfold brief-otk" id="otkb">
+  <summary><b>Проверка ОТК</b> <span class="mu">позиций в журнале: {{ otk_entries|length }}{% if cnt.wait %}, ждут проверки: {{ cnt.wait }}{% endif %}</span></summary>
+  <div class="tw">
+  <table>
+    <thead><tr><th>№ поз.</th><th>Чертёж</th><th>Состояние</th><th>Плановая дата проверки</th></tr></thead>
+    <tbody>
+    {% for e in otk_entries %}{% set c = e.component %}
+      <tr><td>{{ c.nr }}</td><td class="nowrap"><b>{{ c.code }}</b><div class="mu">{{ c.name or '' }}</div></td>
+        {% set s = e.status %}
+        <td><span class="chip {{ {'done': 's-d', 'nc': 's-l', 'check': 's-p'}.get(s, 's-w') }}">{{ e.status_label }}</span>
+            <div class="mu sm">{% for chk in e.active_checks %}{{ (catalog[chk.code].name if chk.code in catalog else chk.code) or 'вид не указан' }}{% if chk.result %} {{ '✓' if chk.kind == 'pass' else '✕' }}{% endif %}{{ ', ' if not loop.last }}{% endfor %}</div>
+            {% if can_edit('otkj', 'presented') and e.active_checks|selectattr('status', 'equalto', 'wait')|list %}{# предъявить ОТК прямо отсюда #}
+            <form method="post" action="{{ url_for('otk.present', entry_id=e.id) }}" class="inl">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}#otkb">
+              <button class="btn sec bsm" title="Позиция готова — ОТК получит письмо «можно проводить контроль»">Предъявить в ОТК</button></form>
+            {% endif %}</td>
+        <td>{% if can_plan and s not in ('done', 'removed') %}
+          <form method="post" action="{{ url_for('otk.plan', entry_id=e.id) }}" class="inl pdate">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}#otkb">
+            <input type="date" name="plan_date" value="{{ e.plan_date }}" aria-label="Плановая дата проверки {{ c.code }}"
+                   oninput="this.nextElementSibling.hidden = false">
+            <button class="btn bsm" hidden>Применить</button></form>
+          {% else %}{{ e.plan_text or '—' }}{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if can_include and otk_candidates %}
+  <form method="post" action="{{ url_for('otk.add') }}" class="act addotk">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}#otkb">
+    <label class="mu" for="addotk">＋ Добавить на проверку ОТК:</label>
+    <select id="addotk" name="component_id" required>
+      <option value="">— сборка или деталь проекта —</option>
+      {% for c in otk_candidates %}<option value="{{ c.id }}">{{ c.nr }} · {{ c.code }}{% if c.name %} — {{ c.name }}{% endif %}{{ ' (сборка)' if c.is_assembly }}</option>{% endfor %}
+    </select>
+    <span class="sm">вид (обязательно):</span>{% for k in qsp_kinds %}<label class="chk sm"><input type="checkbox" name="kinds" value="{{ k }}"> {{ catalog[k].name if k in catalog else k }}</label>{% endfor %}
+    <button class="btn">Добавить</button>
+  </form>{% endif %}
+</details>
+{% endif %}
+{% if brief %}
+{# ---------- краткий вид: только детали ВК, одним списком (руководителю производства не показываются) ---------- #}
+{% if project.parts and brief_vk %}
+{% set stage_label = {'sheet': ('ведомость не отправлена', 's-w'), 'order': ('ждёт заказа', 's-w'), 'send': ('ждёт отправки на ВК (мастер)', 's-w'), 'recv': ('ждёт приёмки', 's-w'),
+                      'qc': ('ждёт входного контроля', 's-p'), 'done': ('проверена ОТК', 's-d')} %}
+<details class="box bfold" id="vkb">
+  <summary><b>Детали внешней кооперации</b>
+    <span class="mu">{{ project.inspected_count }} из {{ project.parts|length }} проверены ОТК</span>
+    {% for key in ('sheet', 'order', 'send', 'recv', 'qc') %}{% set n = project.parts|selectattr('stage', 'equalto', key)|list|length %}{% if n %}<span class="chip {{ stage_label[key][1] }}">{{ stage_label[key][0] }}: {{ n }}</span>{% endif %}{% endfor %}</summary>
+<div class="tw">
+<table>
+  <thead><tr><th>Чертёж</th><th>Кол-во</th><th>Состояние</th></tr></thead>
+  <tbody>
+  {% for part in project.parts %}{% set sl = stage_label.get(part.stage, (part.stage, 's-w')) %}
+    <tr><td><b>{{ part.drawing_no }}</b></td><td>{{ part.qty_plan|qty }}</td>
+      <td><span class="chip {{ sl[1] }}">{{ sl[0] }}</span>{% if part.issue %} <span class="chip s-d">отданы в бригаду</span>{% endif %}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+</details>
+{% endif %}
+{% if can_view('pcard', 'b_team') or team|selectattr('act')|list %}{{ team_block(team, project) }}{% endif %}
+{% if notes and can_view('pcard', 'b_notes') %}
+{% set filled = notes|selectattr('text')|list %}
+<details class="box bfold brief-notes" id="notesb">
+  <summary><b>Комментарии к заказу</b>
+    <span class="mu">{% if filled %}{% for n in filled %}{{ n.label }}{{ ', ' if not loop.last }}{% endfor %}{% else %}пока нет{% endif %}</span></summary>
+  <div class="bnotes">{# рамки, как блоки хода работ (дизайн 27): кто · когда — подпись, текст — значение #}
+  {% for n in notes %}
+  <div class="bnote{{ ' empty' if not n.text }}">
+    <span class="pl-lab">{{ n.label }}{% if n.at %} · {{ n.by.display_name if n.by else '' }}, {{ (n.at|dt).split(' ')[0] }}{% endif %}</span>
+    <div>{% if n.text %}{{ n.text }}{% else %}<span class="mu">комментария нет</span>{% endif %}</div>
+  </div>
+  {% endfor %}
+  </div>
+</details>
+{% endif %}
+{% else %}
+{# ---------- вкладки ---------- #}
+{% if team|selectattr('act')|list %}{{ team_block(team, project) }}{% endif %}{# кто назначает команду — и в полном виде #}
+{% set coop_n = project.parts|length %}
+<div class="ptabs" role="tablist">
+  {% if show_production %}<button type="button" class="ptab" data-tab="sostav" role="tab">Состав изделия
+    <span class="n">{{ project.products|map(attribute='components')|map('length')|sum }}</span></button>{% endif %}
+  <button type="button" class="ptab" data-tab="vk" role="tab">Детали ВК <span class="n">{{ coop_n }}</span></button>
+  {% if is_tech %}<button type="button" class="ptab" data-tab="mail" role="tab">Уведомления
+    {% if project.has_notification_errors %}<span class="n warn">!</span>{% endif %}</button>{% endif %}
+  {% if mat_tab %}<button type="button" class="ptab ptab-mat" data-tab="mat" role="tab">Материалы
+    <span class="n">{{ mat.n if mat else 0 }}</span></button>{% endif %}
+</div>
+
+{# ===== вкладка «Состав изделия» ===== #}
+{% if show_production %}
+<section class="ppane" data-pane="sostav">
+{% set op_chip = {'w': 's-w', 'p': 's-p', 'd': 's-d'} %}
+{% for product in project.products %}
+<div class="prod-head">
+  <h2>Изделие {{ product.code }} · {{ product.name }}</h2>
+  <div class="hdr">
+    {# одной тихой строкой, без рамок (дизайн 29); у технолога конструктор — в списке выбора справа, без повтора #}
+    {% for label, value in (('Технолог', product.technologist_name), ('Конструктор', product.designer_name if not is_tech else ''),
+                            ('Партия', product.batch)) %}
+      {% if value %}<div title="{{ label }}: {{ value }}"><span>{{ label }}</span><b>{{ value }}</b></div>{% endif %}
+    {% endfor %}
+  </div>
+  {% if is_tech %}
+  <form method="post" action="{{ url_for('main.product_designer', product_id=product.id) }}" class="designer-pick">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <select name="designer_id" aria-label="Конструктор изделия" onchange="this.form.querySelector('button').hidden = false">
+      <option value="">Конструктор: без проработки конструктора</option>
+      {% for u in designers %}<option value="{{ u.id }}"{% if product.designer and product.designer.id == u.id %} selected{% endif %}>Конструктор: {{ u.display_name }}{{ ' — без проработки конструктора' if u.role == 'techhead' }}</option>{% endfor %}
+    </select>
+    <button class="btn bsm" hidden>Применить</button>
+    {% if not designers %}<span class="mu">нет конструкторов</span>{% endif %}
+  </form>
+  {% endif %}
+</div>
+{% set asm_count = product.components|selectattr('is_assembly')|list|length %}
+{% set keys = cols|map(attribute=0)|list %}
+{% set extra_cols = ('weight', 'serials', 'cert', 'ctype', 'note') %}
+<div class="ptools quiet" id="pr-{{ product.id }}">
+  <input type="search" class="find" placeholder="Поиск: № позиции, чертёж, наименование" data-find="mk-{{ product.id }}" aria-label="Поиск по составу">
+  <div class="pill" role="group" aria-label="Какие позиции показать">
+    <button type="button" class="on" data-view="mk-{{ product.id }}" data-mode="all">Все позиции ({{ product.components|length }})</button>
+    <button type="button" data-view="mk-{{ product.id }}" data-mode="asm">Только сборки СБО ({{ asm_count }})</button>
+    <button type="button" data-view="mk-{{ product.id }}" data-mode="part">Детали</button>
+    <button type="button" data-view="mk-{{ product.id }}" data-mode="buy">Покупные</button>
+    {% set n_chg = product.components|selectattr('changes')|list|length %}{% if n_chg %}<button type="button" data-view="mk-{{ product.id }}" data-mode="chg" title="Позиции, изменённые при повторной загрузке файла">Изменённые ({{ n_chg }})</button>{% endif %}
+  </div>
+  {% if product.components|selectattr('level')|list %}<button type="button" class="lnk" data-tree="mk-{{ product.id }}" data-open="1">Развернуть всё</button>
+  <button type="button" class="lnk" data-tree="mk-{{ product.id }}" data-open="0">Свернуть всё</button>{% endif %}
+  {% if keys|select('in', extra_cols)|list %}<button type="button" class="lnk" data-cols="mk-{{ product.id }}">Все колонки</button>{% endif %}
+  {% if can_edit_card %}
+  <span class="sp"></span>
+  <button type="button" class="lnk" data-edit="mk-{{ product.id }}" title="Можно менять: {{ cols|selectattr(2)|map(attribute=1)|join(', ') }}">✎ Режим правки</button>
+  <button form="pf-{{ product.id }}" class="btn" data-save="mk-{{ product.id }}" hidden>Сохранить изменения</button>
+  <button type="button" class="fl" data-cancel="mk-{{ product.id }}" hidden>Отмена</button>
+  {% endif %}
+</div>
+<details class="legend-d"><summary>Обозначения</summary>
+<p class="hint legend"><span class="chip s-w">ЛР</span> ожидает · <span class="chip s-p">ЛР</span> частично ·
+  <span class="chip s-d">ЛР</span> выполнено · уровень сборки:
+  {% for lv in range(1, 8) %}<span class="lvdot lv{{ lv }}" title="Уровень {{ lv }}">{{ lv }}</span>{% endfor %}</p></details>
+{% if can_edit_card %}
+<form id="pf-{{ product.id }}" method="post" action="{{ url_for('main.components_save', product_id=product.id) }}" class="pf">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+</form>
+{% endif %}
+{% if can_master_close %}{# 25.11.2026: мастер закрывает работы отмеченных позиций (то, что не учли) #}
+<form id="mc-{{ product.id }}" method="post" action="{{ url_for('main.close_ops', project_id=project.id) }}" class="inl mc-bar">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="btn sec bsm" onclick="return confirm('Закрыть все невыполненные работы отмеченных позиций?')" title="У отмеченных галочкой позиций все невыполненные работы станут выполненными (пометка «закрыто мастером»)">✓ Закрыть отмеченные</button>
+  <button class="lc-undo" name="undo" value="1" title="У отмеченных позиций снять то, что закрыто этой кнопкой">снять закрытое мастером</button>
+</form>
+{% endif %}
+<div class="tw scroll">
+<table class="mk{{ ' no-nr' if 'nr' not in keys }}" id="mk-{{ product.id }}" data-f="all">
+  <thead><tr>{% if can_master_close %}<th title="Отметить позицию"><input type="checkbox" aria-label="Отметить все" onclick="var f=this.checked; this.closest('table').querySelectorAll('input.mc').forEach(function(x){x.checked=f;})"></th>{% endif %}{% for k, label, e in cols %}<th class="{{ 'stk nr' if k == 'nr' else ('stk dr' if k == 'code' else '') }}{{ ' ed' if e }}{{ ' xc' if k in extra_cols }}">{{ label }}</th>{% endfor %}
+    {% if show_comments %}<th title="Комментарии к позиции">💬</th>{% endif %}
+    {% if show_otk %}<th title="Журнал предъявления ОТК (QSP 08.02.F4)">ОТК</th>{% endif %}
+    {{ cf_head(cfields) }}</tr></thead>
+  <tbody>
+  {% for c in product.components_sorted %}
+    {% set codes = c.ops|map(attribute='code')|list %}
+    <tr class="{{ 'ord' if c.ctype and c.ctype.startswith('06') }}{{ ' asm' if c.is_assembly else (' k-buy' if 'ПК' in codes or 'ПЗ' in codes else ' k-part') }}{{ ' k-chg' if chg }}{{ ' chg-new' if '__new__' in chg }}"
+        data-s="{{ (c.nr ~ ' ' ~ c.code ~ ' ' ~ (c.name or ''))|lower }}"{% if c.level %} data-lv="{{ c.level }}"{% endif %}>
+    {% if can_master_close %}<td class="c"><input type="checkbox" class="mc" name="cid" value="{{ c.id }}" form="mc-{{ product.id }}" aria-label="Отметить {{ c.code }}"></td>{% endif %}
+    {% for k, label, e in cols %}
+      {% if k == 'nr' %}<td class="stk nr mu">{{ c.nr }}</td>
+      {% elif k == 'code' %}<td class="stk dr nowrap{{ (' lv' ~ ([c.level, 7]|min)) if c.level }}"{% if c.level %} title="Уровень сборки {{ c.level }}"{% endif %}><span class="tw-t"></span><span>{{ c.code }}</span>{% if chg %}{% set last = c.changes|last %} <span class="chip chg-chip" title="{% for x in c.changes %}{{ x.changed_at|dt }}: {% if x.field == '__new__' %}новая позиция{% else %}{{ x.field }}: {{ x.old or '—' }} → {{ x.new }}{% endif %}{% if x.file_name %} ({{ x.file_name }}){% endif %}&#10;{% endfor %}">{{ 'новая' if '__new__' in chg else 'изменено' }} {{ (last.changed_at|dt)[:5] }}</span>{% endif %}</td>
+      {% elif k == 'ops' %}
+      {% set ops = c.ops_sorted %}{% set cur = ops|rejectattr('state', 'equalto', 'd')|first or (ops|last if ops else none) %}
+      <td class="nowrap opsc{{ ' chg' if 'ops' in chg }}"{% if 'ops' in chg %} title="Маршрут изменён {{ chg['ops'].changed_at|dt }}: {{ chg['ops'].old }} → {{ chg['ops'].new }}"{% endif %}>{% if ops %}
+        <span class="one">{% if cur %}<span class="chip {{ op_chip[cur.state] }}" title="Текущая работа: {{ cur.code_raw }}">{{ cur.code_raw }}</span>{% endif %}
+          {% if ops|length > 1 %}<button type="button" class="opsx" onclick="this.closest('td').classList.add('open')" title="Показать весь маршрут">+{{ ops|length - 1 }} ▾</button>{% endif %}</span>
+        <span class="all">{% for op in c.ops_sorted %}<span class="chip {{ op_chip[op.state] }}"
+          title="{{ op.seq ~ '. ' if op.seq }}{{ op.code_raw }}{% set cat = catalog.get(op.code) %}{% if cat %} — {{ cat.name }}{% if cat.dept_codes %} ({% for dc in cat.dept_codes %}{{ dept_names.get(dc, '') }}{{ ' + ' if not loop.last }}{% endfor %}){% endif %}{% endif %}{% for m in op.marks %} · отметил {{ dept_names.get(m.dept_code, '') }}: {{ m.done_by.display_name if m.done_by else '' }} {{ m.done_at|dt }}{% endfor %}: план {{ op.qty_plan|qty if op.qty_plan is not none else '—' }}{% if op.qty_fact is not none %}, факт {{ op.qty_fact|qty }}{% endif %}{% if op.fact_worker %} · {{ op.fact_worker }} (из файла){% endif %}{% if op.plan_date %} · срок {{ op.plan_date }}{% endif %}">{{ op.code_raw }}</span>{{ ' → ' if not loop.last }}{% endfor %}
+          <button type="button" class="opsx" onclick="this.closest('td').classList.remove('open')" title="Свернуть">▴</button></span>
+      {% endif %}
+      {% if is_tech and can_edit_card %}{% set otxt = c.ops_sorted|map(attribute='code_raw')|join(', ') %}
+        <input class="e" form="pf-{{ product.id }}" name="c-{{ c.id }}-ops" value="{{ otxt }}" data-orig="{{ otxt }}"
+               disabled hidden aria-label="Работы (через запятую), {{ c.code }}" title="Работы по порядку через запятую: ЛР, Г, СБО. Выполненные работы не удаляются." style="min-width:160px">{% endif %}</td>
+      {% else %}
+        {% set raw = c[k] %}{% set shown = (raw|qty if raw is not none else '') if k in ('qty', 'weight') else (raw or '') %}
+        <td class="{{ ('clip c-' ~ k) if k in ('material', 'mat_note', 'note', 'cert', 'name', 'blank', 'serials') else 'nowrap' }}{{ ' mu' if k in ('mat_note', 'note', 'serials', 'cert', 'ctype') }}{{ ' ed' if e }}{{ ' xc' if k in extra_cols }}{{ ' chg' if k in chg }}"{% if k in chg %} title="Изменено {{ chg[k].changed_at|dt }}: было «{{ chg[k].old }}», стало «{{ chg[k].new }}»"{% elif shown %} title="{{ shown }}"{% endif %}>
+          <span class="v">{{ shown }}</span>
+          {% if e %}<input class="e" form="pf-{{ product.id }}" name="c-{{ c.id }}-{{ k }}" value="{{ shown }}" data-orig="{{ shown }}"
+                 {% if k in ('qty', 'weight') %}inputmode="decimal" style="width:80px"{% endif %} disabled hidden aria-label="{{ label }}, {{ c.code }}">{% endif %}
+        </td>
+      {% endif %}
+    {% endfor %}
+    {% if show_comments %}{% set n = c.comments|length + (1 if c.note else 0) %}
+    <td class="cmc">{% if n or can_comment %}
+      <details class="cmd"><summary title="{% if c.note %}Из файла{% endif %}{% for m in c.comments %}{{ ', ' if c.note or not loop.first }}{{ m.user.display_name if m.user else '' }}{% endfor %}">{% if n %}💬 {{ n }}{% else %}<span class="mu">＋</span>{% endif %}</summary>
+        <div class="cmpop">
+          {% if c.note %}<div><span class="mu">из файла:</span> {{ c.note }}</div>{% endif %}
+          {% for m in c.comments %}<div><span class="mu">{{ m.user.display_name if m.user else '' }}, {{ (m.created_at|dt).split(' ')[0] }}:</span> {{ m.text }}</div>{% endfor %}
+          {% if can_comment %}<form method="post" action="{{ url_for('main.component_comment', component_id=c.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+            <input type="text" name="text" maxlength="1000" placeholder="Комментарий к позиции…" aria-label="Комментарий к {{ c.code }}" required>
+            <button class="btn sec">Добавить</button></form>{% endif %}
+        </div>
+      </details>{% endif %}</td>{% endif %}
+    {% if show_otk %}{% set oe = c.otk_entry %}<td class="nowrap">
+      {% if oe and oe.source == 'auto' %}<a class="chip s-p" href="{{ url_for('otk.journal', project=project.id, f='all', _anchor='j-' ~ oe.id) }}" title="В маршруте есть работа ОТК">в журнале</a>
+      {% elif can_otk and codes|reject('in', ['ПК', 'ПЗ'])|list %}{# сборки и детали (не покупные) — 23.11.2026 #}
+        {% if oe %}{# снять галочку — отменить запрос (без отметок — убирается; с отметками — в журнале, с причиной) #}
+        <form method="post" action="{{ url_for('otk.include', component_id=c.id) }}" class="inl">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+          <input type="hidden" name="on" value="0">
+          <label><input type="checkbox" checked onchange="this.form.submit()" aria-label="В журнал ОТК: {{ c.code }}"> в журнал</label></form>
+        {% else %}{# вида контроля в маршруте нет — выбор вида обязателен (проверка «по запросу») #}
+        <details class="vextra"><summary class="lnk sm">в журнал…</summary>
+          <form method="post" action="{{ url_for('otk.include', component_id=c.id) }}" class="inl">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+            <input type="hidden" name="on" value="1">
+            {% for k in qsp_kinds %}<label class="chk sm"><input type="checkbox" name="kinds" value="{{ k }}"> {{ catalog[k].name if k in catalog else k }}</label>{% endfor %}
+            <button class="btn sec bsm">Запросить</button></form></details>{% endif %}
+      {% elif oe %}<a class="chip s-p" href="{{ url_for('otk.journal', project=project.id, f='all', _anchor='j-' ~ oe.id) }}">в журнале</a>
+      {% endif %}</td>{% endif %}
+    {{ cf_cells('sum', cfields, cvals, c.id) }}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="note">Изделий пока нет. Загрузите «Маршрут по компонентам», «Маршрут по операциям» или «Контроль производства».</div>
+{% endfor %}
+</section>
+{% endif %}
+
+{# ===== вкладка «Детали ВК» ===== #}
+<section class="ppane" data-pane="vk">
+<div class="vk-head">
+  <h2>Детали внешней кооперации</h2>
+  {% if project.parts %}<span class="chip {{ project.status_chip }}">{{ project.status_label }}</span>{% endif %}
+</div>
+{% if project.has_notification_errors and not is_tech %}
+  <div class="note">Часть уведомлений по проекту не отправлена. Сообщите технологу.</div>
+{% endif %}
+
+{% if project.status == 'done' %}
+  <div class="note"><b>Детали с кооперации проверены ОТК — можно брать в работу.</b></div>
+{% endif %}
+
+{# Формы массовой отметки. Галочки в таблице привязаны к ним атрибутом form=... #}
+{% if can_sheet and project.sheet_count < project.parts|length %}
+<form method="post" action="{{ url_for('main.sheet', project_id=project.id) }}" class="box row"
+      onsubmit="return confirm('Отметить: ведомость по проекту №{{ project.number }} отправлена в снабжение?')">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="btn">Ведомость отправлена в снабжение</button>
+  <span class="hint">Одна отметка на все {{ project.parts|length - project.sheet_count }} дет. на ВК этой части проекта —
+    после неё детали появятся у снабжения, ему уйдёт письмо.</span>
+</form>
+{% endif %}
+{% if can_order and project.ordered_count < project.sheet_count %}
+<form id="order-form" method="post" action="{{ url_for('main.order', project_id=project.id) }}" class="box row">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="fld" style="margin:0"><label for="ord-at">Время заказа</label>
+    <input type="datetime-local" id="ord-at" name="at" value="{{ now_value }}" required></div>
+  <div class="fld" style="margin:0"><label for="ord-exp">Ожидаемая дата прихода</label>
+    <input type="date" id="ord-exp" name="expected"></div>
+  <button class="btn">Заказано (отмеченные)</button>
+  <button class="btn sec" name="all" value="1" onclick="return confirm('Отметить «Заказано» на все детали проекта?')">Заказано всё по {{ project.number }}</button>
+  <span class="hint">Отметьте детали галочками в столбце «Снабжение» или закажите всю часть проекта сразу. Заказанные детали появятся у склада.</span>
+</form>
+{% endif %}
+{% if can_receive and project.parts|selectattr('qty_to_receive')|list %}
+<form id="receive-form" method="post" action="{{ url_for('main.receive', project_id=project.id) }}" class="box row">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="fld" style="margin:0"><label for="recv-at">Время приёмки</label>
+    <input type="datetime-local" id="recv-at" name="at" value="{{ now_value }}" required></div>
+  <button class="btn">Принять отмеченные</button>
+  <span class="hint">Отметьте детали галочками в столбце «Приёмка» — принимается всё, что пришло по плану; часть количества — в «Приёмке ВК по количеству».</span>
+</form>
+{% endif %}
+{% set waiting_issue = project.parts|selectattr('qty_to_issue')|list|length %}
+{% if can_issue and waiting_issue %}
+<form id="issue-form" method="post" action="{{ url_for('main.issue', project_id=project.id) }}" class="box row">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="fld" style="margin:0"><label for="iss-at">Время выдачи</label>
+    <input type="datetime-local" id="iss-at" name="at" value="{{ now_value }}" required></div>
+  <button class="btn">Отданы в бригаду (отмеченные)</button>
+  <button class="btn sec" name="all" value="1" onclick="return confirm('Отметить «Отданы в бригаду» на все проверенные детали?')">Отданы всё по {{ project.number }}</button>
+  <span class="hint">Отметьте детали галочками в столбце «В бригаду».</span>
+</form>
+{% endif %}
+{% if can_inspect and project.parts|selectattr('qty_wait_qc')|list %}
+<form id="inspect-form" method="post" action="{{ url_for('main.inspect', project_id=project.id) }}" class="box row">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="fld" style="margin:0"><label for="insp-at">Время контроля</label>
+    <input type="datetime-local" id="insp-at" name="at" value="{{ now_value }}" required></div>
+  <label class="chk sm"><input type="checkbox" name="no_protocol" value="1" required> принято без протокола подрядчика</label>
+  <button class="btn">Контроль пройден (отмеченные)</button>
+  <span class="hint">Отметьте детали галочками в столбце «Входной контроль» — проверяется всё, что ждёт контроля; часть количества и брак (акт ОТК) — в «Контроле качества ВК».</span>
+</form>
+{% endif %}
+
+<div class="tw">
+{% if project.parts %}
+<table>
+  <thead><tr><th>Номер чертежа</th><th>Кол-во</th><th>Снабжение</th><th>Приёмка</th><th>Входной контроль</th>{% if show_issued %}<th>В бригаду</th>{% endif %}{% if is_tech %}<th></th>{% endif %}</tr></thead>
+  <tbody>
+  {% for part in project.parts %}
+  <tr>
+    <td><b>{{ part.drawing_no }}</b>{% if part.material %}<div class="mu sm">{{ part.material }}</div>{% endif %}
+      {% set ev = part.history %}{% if ev|length > 1 %}<details class="sm"><summary class="lnk">история ({{ ev|length }})</summary>
+        <ul class="mu" style="margin:4px 0 0;padding-left:16px">{% for at, what, by, note in ev %}<li>{{ at|dt }} — {{ what }}{% if by %} · {{ by.display_name }}{% endif %}{% if note %} · {{ note }}{% endif %}</li>{% endfor %}</ul></details>{% endif %}</td>
+    <td>{{ part.qty_plan|qty }}</td>
+    <td>
+      {% if part.order %}
+        <span class="chip s-d">Заказано</span>
+        <div class="mu">{% if part.order.ordered_by %}{{ part.order.ordered_by.display_name }}, {% endif %}{{ part.order.ordered_at|dt }}
+          {% if part.expected_text %}<br>ожидается {{ part.expected_text }}{% endif %}</div>
+        {% if part.rejected %}<span class="chip s-l">брак {{ part.qty_reorder_need|qty }} шт — заказать повторно</span>{% endif %}
+        {% if can_order and not part.receipts %}
+        <form method="post" action="{{ url_for('main.unorder', part_id=part.id) }}" class="inl"
+              onsubmit="return confirm('Снять отметку «Заказано»?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="lnk">отменить</button></form>
+        {% endif %}
+      {% elif not part.sheet %}
+        <span class="chip s-w">Ведомость не отправлена</span>
+      {% elif can_order %}
+        <label class="chk"><input type="checkbox" form="order-form" name="part_ids" value="{{ part.id }}"> <span class="chip s-w">Ждёт заказа</span></label>
+        <div class="mu">ведомость {{ part.sheet.sent_at|dt }}</div>
+      {% else %}
+        <span class="chip s-w">Ждёт заказа</span>
+        <div class="mu">ведомость {% if part.sheet.sent_by %}{{ part.sheet.sent_by.display_name }}, {% endif %}{{ part.sheet.sent_at|dt }}</div>
+      {% endif %}
+    </td>
+    <td>
+      {% set rcv = part.qty_received - part.qty_failed %}
+      {% if part.received_at %}
+        <span class="chip s-d">Принято</span>
+        <div class="mu">{{ part.received_by.display_name if part.received_by else '' }}, {{ part.received_at|dt }}</div>
+      {% elif not part.order %}
+        <span class="chip s-w">Ещё не заказано</span>
+      {% elif part.qty_to_receive > 0 and can_receive %}
+        <label class="chk"><input type="checkbox" form="receive-form" name="part_ids" value="{{ part.id }}"> <span class="chip s-w">Ожидает{% if rcv > 0 %} {{ part.qty_to_receive|qty }}{% endif %}</span></label>
+      {% else %}
+        <span class="chip s-w">Ожидает</span>
+      {% endif %}
+      {% if part.receipts and not part.received_at %}<div class="mu">принято {{ rcv|qty }} из {{ part.qty_plan|qty }}</div>{% endif %}
+      {% if can_receive and part.receipts and part.qty_received - part.receipts[-1].qty >= part.qty_passed + part.qty_failed %}
+        <form method="post" action="{{ url_for('main.unreceive', part_id=part.id) }}" class="inl"
+              onsubmit="return confirm('Отменить последнюю приёмку ({{ part.receipts[-1].qty|qty }} шт)?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="lnk">отменить</button></form>
+      {% endif %}
+    </td>
+    <td>
+      {% set passes = part.checks|selectattr('verdict', 'equalto', 'pass')|list %}
+      {% if part.inspected_at %}
+        <span class="chip s-d">Контроль пройден</span>
+        <div class="mu">{{ part.inspected_by.display_name if part.inspected_by else '' }}, {{ part.inspected_at|dt }}</div>
+      {% elif part.qty_wait_qc > 0 and can_inspect %}
+        <label class="chk"><input type="checkbox" form="inspect-form" name="part_ids" value="{{ part.id }}"> <span class="chip s-p">Ждёт контроля {{ part.qty_wait_qc|qty }}</span></label>
+      {% elif part.qty_wait_qc > 0 %}
+        <span class="chip s-p">Ждёт контроля {{ part.qty_wait_qc|qty }}</span>
+      {% else %}
+        <span class="chip s-w">Ждёт приёмки</span>
+      {% endif %}
+      {% if not part.inspected_at and (part.qty_passed or part.qty_failed) %}<div class="mu">прошло {{ part.qty_passed|qty }} из {{ part.qty_plan|qty }}{% if part.qty_failed %} · брак {{ part.qty_failed|qty }}{% endif %}</div>{% endif %}
+      {% if can_inspect and passes and part.qty_passed - passes[-1].qty_n >= part.qty_issued %}
+        <form method="post" action="{{ url_for('main.uninspect', part_id=part.id) }}" class="inl"
+              onsubmit="return confirm('Отменить последнюю проверку «Пройден» ({{ passes[-1].qty_n|qty }} шт)?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="lnk">отменить</button></form>
+      {% endif %}
+    </td>
+    {% if show_issued %}
+    <td>
+      {% if part.issue %}
+        <span class="chip s-d">Отданы</span>
+        <div class="mu">{% if part.issue.issued_by %}{{ part.issue.issued_by.display_name }}, {% endif %}{{ part.issue.issued_at|dt }}</div>
+      {% elif part.qty_to_issue > 0 and can_issue %}
+        <label class="chk"><input type="checkbox" form="issue-form" name="part_ids" value="{{ part.id }}"> <span class="chip s-p">Ждёт выдачи {{ part.qty_to_issue|qty }}</span></label>
+      {% elif part.qty_to_issue > 0 %}
+        <span class="chip s-p">Ждёт выдачи {{ part.qty_to_issue|qty }}</span>
+      {% else %}
+        <span class="chip s-w">Ждёт контроля</span>
+      {% endif %}
+      {% if part.issue_lots and not part.issue %}<div class="mu">отдано {{ part.qty_issued|qty }} из {{ part.qty_plan|qty }}</div>{% endif %}
+      {% if can_issue and part.issue_lots %}
+        <form method="post" action="{{ url_for('main.unissue', part_id=part.id) }}" class="inl"
+              onsubmit="return confirm('Отменить последнюю выдачу в бригаду ({{ part.issue_lots[-1].qty|qty }} шт)?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="lnk">отменить</button></form>
+      {% endif %}
+    </td>
+    {% endif %}
+    {% if is_tech %}
+    <td>
+      {% if not part.order and not part.receipts %}
+      <form method="post" action="{{ url_for('main.part_delete', part_id=part.id) }}" class="inl"
+            onsubmit="return confirm('Убрать деталь {{ part.label }} из списка ВК (проверять не надо)? Маршрутка не меняется; вернуть можно ниже, в списке убранных.')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn dg" title="Деталь не нужно проверять — убрать из цепочки ВК">Убрать из ВК</button></form>
+      {% endif %}
+    </td>
+    {% endif %}
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+  <div class="empty">Деталей кооперации нет (в маршруте нет работ ВК).</div>
+{% endif %}
+</div>
+
+{% if is_tech and project.part_excludes %}
+<details class="box"><summary>Убраны из списка ВК — не проверяются ({{ project.part_excludes|length }})</summary>
+<div class="tw"><table>
+  <thead><tr><th>Номер чертежа</th><th>Кол-во</th><th>Кто убрал</th><th></th></tr></thead>
+  <tbody>{% for x in project.part_excludes %}
+  <tr><td><b>{{ x.drawing_no }}</b>{% if x.material %}<div class="mu sm">{{ x.material }}</div>{% endif %}</td><td>{{ x.qty_plan|qty }}</td>
+    <td class="mu">{{ x.excluded_by.display_name if x.excluded_by else '' }}, {{ x.excluded_at|dt }}</td>
+    <td><form method="post" action="{{ url_for('main.part_restore', exclude_id=x.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn sec bsm">Вернуть в список ВК</button></form></td></tr>{% endfor %}
+  </tbody></table></div>
+</details>
+{% endif %}
+
+{% if is_tech %}
+<details class="box addpart"><summary>Добавить деталь ВК вручную</summary>
+<form method="post" action="{{ url_for('main.part_add', project_id=project.id) }}" class="box row">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="text" name="drawing_no" placeholder="Номер чертежа" maxlength="100" required aria-label="Номер чертежа">
+  <input type="text" name="material" placeholder="Материал (если есть)" maxlength="200" aria-label="Материал">
+  <input type="text" name="qty_plan" placeholder="Кол-во" inputmode="decimal" required aria-label="Количество" style="width:110px">
+  <button class="btn sec">Добавить</button>
+  <span class="hint">Новая деталь уходит в снабжение вместе с ведомостью — затем склад, ОТК, мастер.</span>
+</form>
+
+</details>
+{% endif %}
+</section>
+
+{# ===== вкладка «Уведомления» (технолог) ===== #}
+{% if is_tech %}
+<section class="ppane" data-pane="mail">
+<h2>Журнал уведомлений</h2>
+<div class="tw">
+{% if project.notifications %}
+<table>
+  <thead><tr><th>Письмо</th><th>Кому</th><th>Статус</th><th>Время</th><th></th></tr></thead>
+  <tbody>
+  {% for n in project.notifications|reverse %}
+    <tr>
+      <td>{{ n.kind_label }}{% if n.cycle > 1 %} <span class="mu">(раунд {{ n.cycle }})</span>{% endif %}</td>
+      <td>{{ n.to_addr }}</td>
+      <td>{% if n.status == 'sent' %}<span class="chip s-d">отправлено</span>
+          {% else %}<span class="chip s-l">ошибка</span><div class="mu">{{ n.error }}</div>{% endif %}</td>
+      <td class="mu">{{ (n.sent_at or n.created_at)|dt }}</td>
+      <td>{% if n.status != 'sent' %}
+        <form method="post" action="{{ url_for('main.notification_retry', notification_id=n.id) }}" class="inl">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn sec">Повторить</button></form>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+  <div class="empty">Писем пока не было.</div>
+{% endif %}
+</div>
+</section>
+{% endif %}
+
+{# ===== вкладка «Материалы» («Итоги по материалам», загружает технолог) ===== #}
+{% if mat_tab %}
+<section class="ppane" data-pane="mat">
+{% if not mat %}
+  <div class="tw"><div class="empty">Материалы ещё не загружены.{% if is_tech %} Кнопка «⬆ Материалы» вверху — Excel «Итоги по материалам».{% endif %}</div></div>
+{% else %}
+  {{ mm.tiles(mat.groups) }}
+  <p class="mu" style="margin:4px 0 8px">{% for f in mat.files %}{{ f.original_name }} — {{ f.uploaded_by.display_name if f.uploaded_by else '' }}, {{ (f.uploaded_at|dt).split(' ')[0] }}{{ '; ' if not loop.last }}{% endfor %}</p>
+  {{ mm.groups_list(mat.groups, "matp") }}
+{% endif %}
+</section>
+{% endif %}
+{% endif %}{# brief #}
+<script>
+(function () {  /* после действия (#otkb, #teamb…) — раскрыть этот свёрнутый блок */
+  var b = location.hash && document.getElementById(location.hash.slice(1));
+  if (b && b.tagName === "DETAILS") b.open = true;
+})();
+/* Вкладки страницы проекта: выбранная запоминается в адресе (#vk), без JavaScript видно всё */
+(function () {
+  var tabs = document.querySelectorAll(".ptab"), panes = document.querySelectorAll(".ppane");
+  if (!tabs.length) return;
+  function show(name) {
+    tabs.forEach(function (t) { var on = t.dataset.tab === name; t.classList.toggle("on", on); t.setAttribute("aria-selected", on); });
+    panes.forEach(function (p) { p.hidden = p.dataset.pane !== name; });
+  }
+  tabs.forEach(function (t) { t.onclick = function () { show(t.dataset.tab); history.replaceState(null, "", "#" + t.dataset.tab); }; });
+  var want = location.hash.slice(1);
+  show([].some.call(tabs, function (t) { return t.dataset.tab === want; }) ? want : tabs[0].dataset.tab);
+})();
+/* Дерево сборок (по «Nr уровня»): у сборки с вложенными позициями — ▸ / ▾; по умолчанию видна головная сборка.
+   При поиске или фильтре дерево не мешает — видны все подходящие строки. */
+function aplTree(t) {
+  var rows = [].slice.call(t.querySelectorAll("tbody tr[data-lv]"));
+  if (!rows.length) return;
+  rows.forEach(function (r, i) {
+    var lv = +r.dataset.lv, nx = rows[i + 1];
+    if (nx && +nx.dataset.lv > lv) {
+      r.classList.add("tw-p");
+      if (!r.dataset.open) r.dataset.open = "0";
+      var b = r.querySelector(".tw-t");
+      if (b && !b.firstChild) { b.textContent = "▸"; b.title = "Показать / скрыть состав"; b.onclick = function () { r.dataset.open = r.dataset.open === "1" ? "0" : "1"; aplTreeApply(t); }; }
+    }
+  });
+  aplTreeApply(t);
+}
+function aplTreeApply(t) {
+  var rows = t.querySelectorAll("tbody tr[data-lv]"), stack = [];
+  var filtered = (t.dataset.f && t.dataset.f !== "all") || t.classList.contains("finding");
+  rows.forEach(function (r) {
+    var lv = +r.dataset.lv;
+    while (stack.length && stack[stack.length - 1].lv >= lv) stack.pop();
+    var hidden = !filtered && stack.some(function (s) { return s.open !== "1"; });
+    r.classList.toggle("tree-hide", hidden);
+    var b = r.querySelector(".tw-t"); if (b && b.firstChild) b.textContent = r.dataset.open === "1" ? "▾" : "▸";
+    stack.push({lv: lv, open: r.dataset.open || "1"});
+  });
+}
+document.querySelectorAll("table.mk").forEach(aplTree);
+document.querySelectorAll("[data-tree]").forEach(function (b) {
+  b.onclick = function () {
+    var t = document.getElementById(b.dataset.tree);
+    t.querySelectorAll("tr.tw-p").forEach(function (r) { r.dataset.open = b.dataset.open; });
+    aplTreeApply(t);
+  };
+});
+/* Таблица состава: вид позиций (все / сборки / детали / покупные), поиск, все колонки */
+document.querySelectorAll("[data-view]").forEach(function (b) {
+  b.onclick = function () {
+    var t = document.getElementById(b.dataset.view);
+    t.dataset.f = b.dataset.mode;
+    aplTreeApply(t);
+    document.querySelectorAll('[data-view="' + b.dataset.view + '"]').forEach(function (x) {
+      x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b);
+    });
+  };
+});
+(function () {  /* пришли из «Сводной» по № чертежа: ?find= — сразу отфильтровать состав */
+  var want = new URLSearchParams(location.search).get("find"), inp = document.querySelector("[data-find]");
+  if (want && inp) { setTimeout(function () { inp.value = want; inp.oninput(); }, 0); }
+})();
+document.querySelectorAll("[data-find]").forEach(function (inp) {
+  inp.oninput = function () {
+    var q = inp.value.trim().toLowerCase(), t = document.getElementById(inp.dataset.find);
+    t.classList.toggle("finding", q !== "");
+    t.querySelectorAll("tbody tr").forEach(function (r) {
+      r.classList.toggle("nofind", q !== "" && r.dataset.s.indexOf(q) < 0);
+    });
+    aplTreeApply(t);
+  };
+});
+document.querySelectorAll("[data-cols]").forEach(function (b) {
+  b.onclick = function () {
+    var on = document.getElementById(b.dataset.cols).classList.toggle("show-x");
+    b.textContent = on ? "Скрыть редкие колонки" : "Все колонки";
+  };
+});
+/* «Режим правки»: ячейки, которые отдел может менять (шаблон модуля), становятся полями ввода.
+   При сохранении отправляются только изменённые ячейки. */
+function aplEditMode(tableId, on) {
+  var t = document.getElementById(tableId);
+  t.classList.toggle("editing", on);
+  t.querySelectorAll("input.e").forEach(function (i) {
+    i.hidden = i.disabled = !on;
+    if (!on) i.value = i.dataset.orig;
+  });
+  document.querySelector('[data-edit="' + tableId + '"]').hidden = on;
+  document.querySelector('[data-save="' + tableId + '"]').hidden = !on;
+  document.querySelector('[data-cancel="' + tableId + '"]').hidden = !on;
+}
+document.querySelectorAll("[data-edit]").forEach(function (b) { b.onclick = function () { aplEditMode(b.dataset.edit, true); }; });
+document.querySelectorAll("[data-cancel]").forEach(function (b) { b.onclick = function () { aplEditMode(b.dataset.cancel, false); }; });
+document.querySelectorAll("form.pf").forEach(function (f) {
+  f.addEventListener("submit", function () {
+    document.querySelectorAll('input.e[form="' + f.id + '"]').forEach(function (i) { i.disabled = i.value === i.dataset.orig; });
+  });
+});
+</script>
+{% endblock %}

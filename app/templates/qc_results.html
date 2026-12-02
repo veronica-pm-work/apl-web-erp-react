@@ -1,0 +1,91 @@
+{% extends "layout.html" %}
+{# «Результаты контроля ВК» (ОТК): реестр всех проверок деталей внешней кооперации — оформление результатов входного
+   контроля. Только просмотр и Excel; проверки ставятся в «Контроле качества ВК». #}
+{% block title %}Результаты контроля ВК · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Результаты контроля ВК</h1></div>
+
+<div class="hr-tiles">
+  <div><b>{{ n_pass }}</b><span>пройден</span></div>
+  <div class="{{ 'alert' if n_fail }}"><b>{{ n_fail }}</b><span>брак</span></div>
+  <div class="{{ 'alert' if n_pending }}"><b>{{ n_pending }}</b><span>без проверки ОТК</span></div>
+</div>
+
+<div class="ord-bar">
+  <input type="search" class="ofind" placeholder="Найти: часть проекта, чертёж, акт" aria-label="Найти">
+  <div class="seg small">
+    {% for key, label in filters.items() %}<a class="fl{% if key == f %} on{% endif %}" href="{{ url_for('main.qc_results', f=key, project=project_id or None, arch='1' if arch and key != 'pending' else None) }}">{{ label }}</a>{% endfor %}
+  </div>
+  {% if f != 'pending' %}<div class="seg small">{# действующие — по умолчанию; завершённые части проектов (архив) — отдельно #}
+    <a class="fl{{ ' on' if not arch }}" href="{{ url_for('main.qc_results', f=f) }}">Действующие</a>
+    <a class="fl{{ ' on' if arch }}" href="{{ url_for('main.qc_results', f=f, arch='1') }}">Архив</a></div>{% endif %}
+  <form method="get" class="inl">
+    <input type="hidden" name="f" value="{{ f }}">
+    <select name="project" onchange="this.form.submit()" aria-label="Часть проекта">
+      <option value="">Все части проектов</option>
+      {% for p in projects %}<option value="{{ p.id }}"{% if p.id == project_id %} selected{% endif %}>{{ p.number }}</option>{% endfor %}
+    </select>
+  </form>
+  <a class="btn sec bsm" href="{{ url_for('main.qc_results_export', f=f, project=project_id or None) }}">⬇ Excel</a>
+</div>
+
+<div class="tw scroll">
+{% if f == 'pending' %}{# отчёт «Детали ВК без проверки ОТК»: принято складом, заключения ОТК ещё нет #}
+{% if pending %}
+<table class="vkt" id="res">
+  <thead><tr><th>Часть проекта</th><th>Чертёж</th><th>Ждёт проверки, шт</th><th>Принято (первая непроверенная партия)</th><th>Ждёт, дней</th></tr></thead>
+  <tbody>{% for x, wait, since, days in pending %}
+  <tr data-s="{{ (x.project.number ~ ' ' ~ x.drawing_no ~ ' ' ~ (x.material or ''))|lower }}">
+    <td><a class="lnk" href="{{ url_for('main.qc', project=x.project_id, f='all') }}">{{ x.project.number }}</a></td>
+    <td><b>{{ x.drawing_no }}</b>{% if x.material %}<div class="mu sm">{{ x.material }}</div>{% endif %}</td>
+    <td>{{ wait|qty }}</td><td class="nowrap">{{ since|dt if since else '' }}</td>
+    <td>{% if days >= 2 %}<span class="chip s-l">{{ days }}</span>{% else %}{{ days }}{% endif %}</td></tr>{% endfor %}</tbody>
+</table>
+{% else %}<div class="empty">Все принятые детали ВК проверены ОТК 👍</div>{% endif %}
+{% elif rows %}
+{# изделие (часть проекта) — свёрнутый блок; раскрыт, если выбран в фильтре #}
+{% for project_id_, items in rows|groupby('part.project_id') %}{% set pr0 = items[0].part.project %}
+<details class="jr jblock res-blk"{% if project_id %} open{% endif %} data-s="{{ (pr0.number ~ ' ' ~ (items|map(attribute='part.drawing_no')|join(' ')) ~ ' ' ~ (items|map(attribute='note')|map('default', '')|join(' ')))|lower }}">
+  <summary><b>{{ pr0.number }}</b><span class="mu">{% for pr in pr0.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+    <span class="mu">проверок: {{ items|length }}</span>
+    {% set nf = items|selectattr('verdict', 'equalto', 'fail')|list|length %}{% if nf %}<span class="chip s-l">брак: {{ nf }}</span>{% endif %}
+    <span class="sp"></span><a class="lnk" href="{{ url_for('main.project', project_id=pr0.id) }}#vk" onclick="event.stopPropagation()">открыть проект</a></summary>
+<div class="tw"><table class="vkt">
+  <thead><tr><th>Дата и время</th><th>Чертёж</th><th>Кол.</th><th>Результат</th>
+    <th>№ протокола / акт ОТК</th><th>Контролёр</th><th>Замена брака</th></tr></thead>
+  <tbody>
+  {% for c in items %}{% set p = c.part %}
+  <tr>
+    <td class="nowrap">{{ c.checked_at|dt }}</td>
+    <td><b>{{ p.drawing_no }}</b>{% if p.material %}<div class="mu sm">{{ p.material }}</div>{% endif %}</td>
+    <td>{{ c.qty_n|qty }}</td>
+    <td>{% set lbl = c.status_label %}<span class="chip {{ 's-l' if lbl == 'Несоответствие' else ('s-p' if lbl != 'Принято' else 's-d') }}">{{ lbl }}</span>
+      {% if c.info and c.info.sample_qty %}<div class="mu sm">выборочно: {{ c.info.sample_qty|qty }} шт — {{ c.info.sample_reason }}</div>{% endif %}</td>
+    <td class="wrap">{{ c.note or '' }}{% for lk in c.file_links %}<div class="sm">📄 <a href="{{ url_for('otk.file_open', file_id=lk.file.id) }}" target="_blank">{{ lk.file.original_name }}</a></div>{% endfor %}</td>
+    <td class="mu">{{ c.checked_by.display_name if c.checked_by else '' }}</td>
+    <td class="mu">{% if c.verdict == 'fail' %}{% if c.reorder %}заказана {{ (c.reorder.ordered_at|dt).split(' ')[0] }}{% if c.reorder.expected_text %}, ожидается {{ c.reorder.expected_text }}{% endif %}{% else %}<span class="chip s-p">не заказана</span>{% endif %}{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+</details>
+{% endfor %}
+{% else %}
+  <div class="empty">{% if arch %}В архиве проверок нет.{% else %}По действующим изделиям проверок пока нет — они появятся после контроля в «Контроле качества ВК». Завершённые — во вкладке «Архив».{% endif %}</div>
+{% endif %}
+</div>
+<div class="empty" id="o-none" hidden>Ничего не найдено.</div>
+<script>
+(function () {  /* поиск без перезагрузки: строки отчёта «без проверки» и блоки изделий (найденные раскрываются) */
+  var q = document.querySelector(".ofind"), rows = document.querySelectorAll("#res tbody tr, .res-blk");
+  if (!q) return;
+  q.oninput = function () {
+    var s = q.value.trim().toLowerCase(), shown = 0;
+    rows.forEach(function (r) { var ok = !s || (r.dataset.s || "").indexOf(s) >= 0; r.hidden = !ok; shown += ok;
+      if (s && ok && r.tagName === "DETAILS") r.open = true; });
+    document.getElementById("o-none").hidden = shown > 0 || !rows.length;
+  };
+})();
+</script>
+{% endblock %}

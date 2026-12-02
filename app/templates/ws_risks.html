@@ -1,0 +1,183 @@
+{% extends "layout.html" %}
+{# «Риски» (Risk Register): реестр рисков проектов — оценка = вероятность × влияние (1…25), уровень (низкий / средний /
+   высокий / критический), меры, план реагирования, ответственный, срок, статус. Виды: реестр, матрица 5×5, доска по
+   статусу. Счётчик критических — по проектам. Данные — app/workspace.py (WsRisk). Стиль — docs/DESIGN.md. #}
+{% block title %}Риски · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% set lvl_chip = {'crit': 's-l', 'high': 's-p', 'mid': 's-w', 'low': 's-d'} %}
+{% set lvl_stripe = {'crit': 'st-late', 'high': 'st-act', 'mid': 'st-idle', 'low': ''} %}
+{% set stage_t = dict(milestones) %}
+
+{% macro score(r) -%}
+<span class="rk-score {{ r.level[0] }}" title="Вероятность {{ r.probability }} × влияние {{ r.impact }}"><b>{{ r.score }}</b><i>{{ r.probability }}×{{ r.impact }}</i></span>
+{%- endmacro %}
+
+<div class="ord-head"><h1>Риски</h1><span class="mu">реестр рисков проектов: оценка, меры, ответственный</span>
+  <a class="btn sec" href="{{ url_for('ws.risks', v=view, f=f, project=pid, xlsx=1) }}">⬇ Excel</a></div>
+
+<div class="stat-pills">
+  <a class="sp-i{{ ' on' if f == 'open' }}" href="{{ url_for('ws.risks', v=view, f='open', project=pid) }}"><b>{{ counts.open }}</b> открытых</a>
+  <a class="sp-i{{ ' on' if f == 'crit' }}{{ ' hot' if counts.crit }}" href="{{ url_for('ws.risks', v=view, f='crit', project=pid) }}"><b>{{ counts.crit }}</b> критических</a>
+  <a class="sp-i{{ ' on' if f == 'mine' }}" href="{{ url_for('ws.risks', v=view, f='mine', project=pid) }}"><b>{{ counts.mine }}</b> на мне</a>
+  <a class="sp-i{{ ' on' if f == 'closed' }}" href="{{ url_for('ws.risks', v=view, f='closed', project=pid) }}" title="Закрытые риски заказов в работе и риски заказов в архиве — видны столько месяцев после архива, сколько задал IT; потом только в базе"><b>{{ counts.closed }}</b> закрыто и архив</a>
+  <div class="hd-save"><a class="btn" href="{{ url_for('ws.risks', new=1, _anchor='rk-form') }}">＋ Риск</a></div>
+</div>
+
+{% if by_project %}
+<div class="rk-proj">
+  <span class="pl-lab">По проектам</span>
+  {% if pid %}<a class="chip s-w" href="{{ url_for('ws.risks', v=view, f=f) }}">все проекты ×</a>{% endif %}
+  {% for b in by_project %}<a class="rk-pc{{ ' on' if pid == b.p.id }}" href="{{ url_for('ws.risks', v=view, f=f, project=b.p.id) }}">
+    <b>{{ b.p.number }}</b> <span class="mu">{{ b.n }}</span>{% if b.crit %}<span class="chip s-l" title="Критических рисков">⚠ {{ b.crit }}</span>{% endif %}</a>{% endfor %}
+</div>
+{% endif %}
+
+{% if new %}{% set r = edit %}
+<section class="box ws-form" id="rk-form">
+  <h2>{{ 'Изменить риск' if r else 'Новый риск' }}</h2>
+  <form method="post" action="{{ url_for('ws.risk_save', rid=r.id) if r else url_for('ws.risk_save') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="ws-form-g">
+      <label class="ws-f wide"><span>Название *</span><input type="text" name="title" value="{{ r.title if r else '' }}" maxlength="300" required placeholder="Например: задержка поставки металлопроката"></label>
+      <label class="ws-f"><span>Заказ</span><select name="itp_id"><option value="">—</option>{% for o in orders %}<option value="{{ o.id }}"{{ ' selected' if (r and r.order and r.order.id == o.id) or (not r and oid == o.id) }}>{{ o.number }}{{ ' · ' ~ o.customer if o.customer }}</option>{% endfor %}</select></label>
+      <label class="ws-f"><span>Изделие <i class="mu">(если риск про дробь)</i></span><select name="project_id"><option value="">—</option>{% for p in projects %}<option value="{{ p.id }}"{{ ' selected' if (r and r.project_id == p.id) or (not r and pid == p.id) }}>{{ p.number }}</option>{% endfor %}</select></label>
+      <label class="ws-f"><span>Этап</span><select name="stage"><option value="">—</option>{% for k, t in milestones %}<option value="{{ k }}"{{ ' selected' if r and r.stage == k }}>{{ t }}</option>{% endfor %}</select></label>
+      <label class="ws-f"><span>Категория</span><select name="category"><option value="">—</option>{% for c in categories %}<option{{ ' selected' if r and r.category == c }}>{{ c }}</option>{% endfor %}</select></label>
+      <label class="ws-f"><span>Вероятность (1–5)</span><select name="probability" class="rk-in">{% for i in range(1, 6) %}<option{{ ' selected' if (r.probability if r else 3) == i }}>{{ i }}</option>{% endfor %}</select></label>
+      <label class="ws-f"><span>Влияние (1–5)</span><select name="impact" class="rk-in">{% for i in range(1, 6) %}<option{{ ' selected' if (r.impact if r else 3) == i }}>{{ i }}</option>{% endfor %}</select></label>
+      <div class="ws-f"><span>Оценка и уровень</span><output class="rk-out" id="rk-out"></output></div>
+      <label class="ws-f"><span>Ответственный</span><select name="owner_user_id"><option value="">—</option>{% for u in users %}<option value="{{ u.id }}"{{ ' selected' if (r and r.owner_user_id == u.id) or (not r and u.id == current_user.id) }}>{{ u.display_name }}</option>{% endfor %}</select></label>
+      <label class="ws-f"><span>Срок мер</span><input type="date" name="due" value="{{ r.due.isoformat() if r and r.due else '' }}"></label>
+      <label class="ws-f"><span>Статус</span><select name="status">{% for k, t in statuses %}<option value="{{ k }}"{{ ' selected' if (r.status if r else 'found') == k }}>{{ t }}</option>{% endfor %}</select></label>
+      <label class="ws-f wide"><span>Меры по снижению — что делаем, чтобы риск не наступил</span><textarea name="mitigation" rows="2">{{ r.mitigation if r else '' }}</textarea></label>
+      <label class="ws-f wide"><span>План реагирования — что делаем, если риск всё же наступил</span><textarea name="response" rows="2">{{ r.response if r else '' }}</textarea></label>
+    </div>
+    <div class="ws-edit-act"><button class="btn">Сохранить</button><a class="lc-undo" href="{{ url_for('ws.risks') }}">отмена</a>
+      {% if r %}<button class="lc-undo ws-del" name="delete" value="1" onclick="return confirm('Удалить риск «{{ r.title }}»?')">удалить</button>{% endif %}</div>
+  </form>
+</section>
+<script>
+(function () { /* оценка и уровень — сразу при выборе */
+  var sel = document.querySelectorAll(".rk-in"), out = document.getElementById("rk-out");
+  function upd() { var s = sel[0].value * sel[1].value, l = s >= 15 ? ["crit", "Критический"] : s >= 10 ? ["high", "Высокий"] : s >= 5 ? ["mid", "Средний"] : ["low", "Низкий"];
+    out.className = "rk-out " + l[0]; out.textContent = s + " · " + l[1]; }
+  sel.forEach(function (x) { x.onchange = upd; }); upd();
+})();
+</script>
+{% endif %}
+
+<nav class="seg ws-tabs" aria-label="Вид">
+  {% for k, t in (('board', 'Доска по статусу'), ('matrix', 'Матрица 5×5'), ('list', 'Реестр')) %}{# порядок — владелец 25.11.2026 #}<a class="fl{{ ' on' if view == k }}" href="{{ url_for('ws.risks', v=k, f=f, project=pid) }}">{{ t }}</a>{% endfor %}
+</nav>
+
+{% if not risks %}
+<div class="tw"><div class="empty">{{ 'Рисков по этому фильтру нет.' if counts.open or counts.closed else 'Рисков пока нет — нажмите «＋ Риск».' }}</div></div>
+
+{# ============================================================ реестр #}
+{% elif view == 'list' %}
+{# 25.11.2026: «Общая картина» — строка на заказ; ниже — заказы свёрнутыми блоками (раскрыт, если заказ один или есть
+   критические) #}
+{% macro rg_title(g) %}{% if g.order %}Заказ {{ g.order.number }}{% if g.order.customer %} · {{ g.order.customer }}{% endif %}{% elif g.project %}{{ g.project.number }}{% else %}Без заказа (общие риски){% endif %}{% endmacro %}
+{% if risk_groups|length > 1 %}
+<section class="box rk-overview"><h2>Общая картина <span class="mu sm">по заказам</span></h2>
+  <div class="tw"><table class="lz sheet"><thead><tr><th>Заказ</th><th class="c">Открытых</th><th class="c">Критических</th><th class="c">Высоких</th><th class="c">Оценить</th><th class="c">Макс. оценка</th><th>Ближайший срок мер</th></tr></thead>
+  <tbody>{% for g in risk_groups %}<tr><td><a class="lnk" href="#rg-{{ g.key }}" onclick="var d=document.getElementById('rg-{{ g.key }}'); if (d) d.open=true;">{{ rg_title(g) }}</a></td>
+    <td class="c">{{ g.open }}</td><td class="c">{% if g.crit %}<span class="chip s-l">{{ g.crit }}</span>{% else %}0{% endif %}</td>
+    <td class="c">{% if g.high %}<span class="chip s-p">{{ g.high }}</span>{% else %}0{% endif %}</td>
+    <td class="c">{{ g.assess }}</td><td class="c">{{ g.max or '—' }}</td>
+    <td class="nowrap">{% if g.due %}<span class="chip {{ 's-l' if g.due < today else 's-w' }}">{{ g.due.strftime('%d.%m.%Y') }}</span>{% else %}—{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endif %}
+{% for g in risk_groups %}
+<details class="jr jblock" id="rg-{{ g.key }}"{% if risk_groups|length == 1 or g.crit %} open{% endif %}>
+  <summary><b>{{ rg_title(g) }}</b> <span class="mu sm">рисков: {{ g.risks|length }}{% if g.open != g.risks|length %} · открытых: {{ g.open }}{% endif %}</span>
+    {% if g.crit %}<span class="chip s-l">критических: {{ g.crit }}</span>{% endif %}{% if g.high %}<span class="chip s-p">высоких: {{ g.high }}</span>{% endif %}
+    {% if g.assess %}<span class="chip s-p">оценить: {{ g.assess }}</span>{% endif %}
+    {% if g.order %}<span class="sp"></span><a class="lnk sm" href="{{ url_for('itp.view', itp_id=g.order.id, tab='risks') }}" onclick="event.stopPropagation()">открыть заказ</a>{% endif %}</summary>
+  <div class="jr-in">
+{% for r in g.risks %}
+<section class="ocard rk-card {{ lvl_stripe[r.level[0]] if r.is_open else 'st-idle' }}" id="rk-{{ r.id }}">
+  <div class="ocard-top">
+    <div class="ocard-name"><span class="oname">{{ r.title }}</span>{% if r.auto %}<span class="chip s-w" title="Заведён программой по данным базы; причина уйдёт — закроется сам">авто</span>{% endif %}
+      {% if r.order %}<a class="chip s-i" href="{{ url_for('itp.view', itp_id=r.order.id, tab='risks') }}">заказ {{ r.order.number }}</a>{% endif %}{% if r.project %}<a class="chip s-i" href="{{ url_for('main.project', project_id=r.project.id) }}">{{ r.project.number }}</a>{% endif %}{% if r.status == 'assess' %}<span class="chip s-p">оценить</span>{% endif %}
+      <span class="mu sm">{{ r.category }}{% if r.stage %} · {{ stage_t.get(r.stage, '') }}{% endif %}</span></div>
+    <div class="rk-right">{{ score(r) }}<span class="chip {{ lvl_chip[r.level[0]] }}">{{ r.level[1] }}</span>
+      <span class="chip s-w">{{ r.status_label }}</span></div>
+  </div>
+  <div class="rk-kv">
+    <div><span class="pl-lab">Меры по снижению</span><div>{{ r.mitigation or '—' }}</div></div>
+    <div><span class="pl-lab">План реагирования</span><div>{{ r.response or '—' }}</div></div>
+    <div class="rk-sm"><span class="pl-lab">Ответственный</span><b>{{ r.owner.display_name if r.owner else '—' }}</b></div>
+    <div class="rk-sm{{ ' late' if r.due and r.due < today and r.is_open }}"><span class="pl-lab">Срок мер</span><b>{{ r.due.strftime('%d.%m.%Y') if r.due else '—' }}</b></div>
+  </div>
+  <div class="rk-foot"><span class="mu sm">выявлен {{ (r.created_at|dt).split(' ')[0] }}{% if r.created_by %} · {{ r.created_by.display_name }}{% endif %}</span>
+    <a class="lc-undo" href="{{ url_for('ws.risks', edit=r.id, _anchor='rk-form') }}">изменить</a></div>
+</section>
+{% endfor %}
+  </div>
+</details>
+{% endfor %}
+
+{# ============================================================ матрица 5×5 #}
+{% elif view == 'matrix' %}
+<section class="box rk-mx-wrap">
+  <div class="rk-mx">
+    <div class="rk-ax-y">Вероятность →</div>
+    {% for pr in range(5, 0, -1) %}
+      <div class="rk-ylab">{{ pr }}</div>
+      {% for im in range(1, 6) %}{% set cell = matrix[(pr, im)] %}{% set s = pr * im %}
+      <div class="rk-cell {{ 'crit' if s >= 15 else ('high' if s >= 10 else ('mid' if s >= 5 else 'low')) }}"{% if cell %} data-tip="{% for r in cell %}{{ r.title }}{{ ' (' ~ r.project.number ~ ')' if r.project }}{{ '; ' if not loop.last }}{% endfor %}"{% endif %}>
+        <span class="rk-s">{{ s }}</span>{% if cell %}<b>{{ cell|length }}</b>{% endif %}</div>
+      {% endfor %}
+    {% endfor %}
+    <div></div>{% for im in range(1, 6) %}<div class="rk-xlab">{{ im }}</div>{% endfor %}
+    <div></div><div class="rk-ax-x">Влияние →</div>
+  </div>
+  <div class="ch-legend"><span><i class="rk-lg low"></i>низкий 1–4</span><span><i class="rk-lg mid"></i>средний 5–9</span>
+    <span><i class="rk-lg high"></i>высокий 10–14</span><span><i class="rk-lg crit"></i>критический 15–25</span></div>
+</section>
+
+{# ============================================================ доска по статусу #}
+{% else %}
+{% set keys = statuses|map(attribute=0)|list %}
+<p class="mu sm">Доска — те же риски по статусу: «‹ ›» на карточке переносит риск в соседний столбец (Оценить → Выявлен →
+  Мониторинг → Меры выполняются → Реализовался / Закрыт), «изменить» — оценка, меры, ответственный. Автоматические риски
+  программа закрывает сама, когда причина ушла.</p>
+<div class="kb rk-board">
+  {% for k, t in statuses %}{% set items = risks|selectattr('status', 'equalto', k)|list %}
+  <section class="kb-col rk-col-{{ k }}">
+    <header><b>{{ t }}</b><span class="kb-n">{{ items|length }}</span></header>
+    <div class="kb-list">
+      {% for r in items %}{% set idx = keys.index(k) %}
+      <article class="kb-card rk-kb {{ r.level[0] }}">
+        <div class="kb-t">{{ r.title }}</div>
+        <div class="kb-meta">{{ score(r) }}{% if r.order %}<span class="chip s-i">{{ r.order.number }}</span>{% endif %}{% if r.project %}<span class="chip s-i">{{ r.project.number }}</span>{% endif %}
+          {% if r.due %}<span class="chip {{ 's-l' if r.due < today and r.is_open else 's-w' }}">{{ r.due.strftime('%d.%m') }}</span>{% endif %}</div>
+        <div class="kb-act">
+          {% if idx > 0 %}<form method="post" action="{{ url_for('ws.risk_save', rid=r.id) }}" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status_only" value="1"><input type="hidden" name="status" value="{{ keys[idx - 1] }}"><input type="hidden" name="f" value="{{ f }}"><button class="kb-mv" title="В «{{ statuses[idx - 1][1] }}»">‹</button></form>{% endif %}
+          <a class="lc-undo rk-ed" href="{{ url_for('ws.risks', edit=r.id, _anchor='rk-form') }}">изменить</a>
+          {% if idx < keys|length - 1 %}<form method="post" action="{{ url_for('ws.risk_save', rid=r.id) }}" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status_only" value="1"><input type="hidden" name="status" value="{{ keys[idx + 1] }}"><input type="hidden" name="f" value="{{ f }}"><button class="kb-mv" title="В «{{ statuses[idx + 1][1] }}»">›</button></form>{% endif %}
+        </div>
+      </article>
+      {% else %}<div class="kb-empty">пусто</div>{% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+{% endif %}
+
+<details class="help-d"><summary>Как оценивается риск</summary>
+  <ul class="mu sm">
+    <li><b>Оценка</b> = вероятность (1–5) × влияние (1–5), от 1 до 25.</li>
+    <li><b>Уровень:</b> 1–4 — низкий, 5–9 — средний, 10–14 — высокий, 15–25 — критический (полоса карточки красная).</li>
+    <li><b>Статусы:</b> Выявлен → Мониторинг → Меры выполняются → Реализовался / Закрыт. Закрытые не считаются в
+      открытых и критических.</li>
+    <li><b>Автоматические риски</b> (плашка «авто») программа заводит сама: срок прихода деталей ВК прошёл, а они не
+      приняты; плановая дата этапа прошла, а этап не выполнен; по текущему темпу работы закончатся позже плановой
+      отгрузки; ОТК не принял позиции журнала. Ответственный — руководитель проекта из «Команды проекта». Причина
+      ушла — риск закрывается сам; меры, ответственного и статус можно менять как у обычного риска.</li>
+    <li>Счётчик «⚠» у проекта — открытые критические риски; он же — на диаграмме Ганта в «Диаграммах». Срок мер
+      показывается в календаре «Главной».</li>
+  </ul></details>
+{% endblock %}

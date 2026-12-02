@@ -1,0 +1,84 @@
+{% extends "layout.html" %}
+{# «Резервные копии» (IT, раздел «Система»). Сверху — строка состояния (копии делаются / давно не было копии) и
+   «Сделать копию сейчас». Ниже две колонки: «Копии» (список, скачать / удалить) и «Состояние базы» (проверки ✓ / !);
+   внизу — свёрнутые «Настройка копий на сервере» и «Что ещё не сделано». Начальный модуль — дорабатывается IT. #}
+{% block title %}Резервные копии · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% macro mb(b) %}{{ '%.1f'|format((b or 0) / 1048576)|replace('.', ',') }} МБ{% endmacro %}
+{% set fresh = st.last and (now_utc - st.last).total_seconds() < 26 * 3600 %}
+<div class="ord-head"><h1>Резервные копии</h1><span class="mu">база данных и загруженные файлы</span></div>
+
+<div class="bk-banner {{ 'ok' if fresh else 'bad' }}">
+  <div class="bk-bi" aria-hidden="true">{{ '✓' if fresh else '!' }}</div>
+  <div class="bk-bt">
+    <b>{% if fresh %}Копии делаются{% elif st.last %}Давно не было копии{% else %}Копий ещё не было{% endif %}</b>
+    <span>{% if st.last %}последняя — {{ st.last|dt }}{% else %}сделайте первую копию{% endif %} · автоматически раз в сутки, хранятся последние {{ keep }}</span>
+  </div>
+  <form method="post" action="{{ url_for('admin.backup_run') }}" class="bk-bf">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="chk sm"><input type="checkbox" name="files" value="1"> и загруженные файлы (.zip)</label>
+    <button class="btn">Сделать копию сейчас</button>
+  </form>
+</div>
+<details class="help-d"><summary>Где лежат копии и как защититься от поломки диска</summary><p class="mu sm">Копии лежат на этом компьютере (<code>instance/backups</code>). Чтобы защититься от поломки диска, скачивайте копию и храните на
+  другом диске или сервере. База — {{ mb(st.size) }}, загруженные файлы — {{ mb(st.uploads) }}.</p></details>
+
+<div class="bk-grid">
+  <section class="rg-card bk-col"><header><b>Копии</b> <span class="mu sm">{{ files|length }}</span></header>
+    {% for f in files %}
+    <div class="bk-row">
+      <div><b>{{ f.at.strftime('%d.%m.%Y %H:%M') }}</b> <span class="chip {{ 's-w' if f.kind == 'база' else 's-p' }}">{{ f.kind }}</span>{% if f.auto %} <span class="mu sm">авто</span>{% endif %}
+        <div class="mu sm">{{ f.name }} · {{ mb(f.size) }}</div></div>
+      <div class="bk-ra"><a class="btn sec bsm" href="{{ url_for('admin.backup_file', name=f.name) }}">⬇ Скачать</a>
+        <form method="post" action="{{ url_for('admin.backup_delete', name=f.name) }}" class="inl" onsubmit="return confirm('Удалить копию {{ f.name }}?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="lc-undo dgt">удалить</button></form></div>
+    </div>
+    {% else %}<div class="empty">Копий пока нет — нажмите «Сделать копию сейчас».</div>{% endfor %}
+  </section>
+
+  <section class="rg-card bk-col"><header><b>Состояние базы</b> <span class="mu sm">{{ st.backend }}</span></header>
+    {% set wal = (st.journal or '')|lower == 'wal' %}
+    <ul class="bk-checks">
+      <li class="{{ 'ok' if st.integrity == 'ok' else 'bad' }}"><b>Файл базы цел</b><span class="mu sm">{{ 'проверка пройдена' if st.integrity == 'ok' else st.integrity }}</span></li>
+      <li class="{{ 'ok' if wal else 'warn' }}"><b>Одновременная работа (WAL)</b>
+        <span class="mu sm">{{ 'чтение и запись — одновременно' if wal else 'запись ненадолго блокирует чтение' }}</span>
+        {% if not wal and st.path %}<form method="post" action="{{ url_for('admin.backup_wal') }}" class="inl"
+          onsubmit="return confirm('Включить режим WAL? Рядом с базой появятся файлы app.db-wal и app.db-shm — при переносе копируйте папку instance целиком.')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn sec bsm">Включить</button></form>{% endif %}</li>
+      <li class="{{ 'ok' if st.timeout else 'warn' }}"><b>Ожидание, если база занята</b><span class="mu sm">{{ (st.timeout ~ ' с') if st.timeout else 'нет — возможна ошибка «база занята»' }}</span></li>
+      <li class="{{ 'ok' if not st.fk_violations else 'warn' }}"><b>Ссылки на удалённые записи</b><span class="mu sm">{{ 'нет' if not st.fk_violations else st.fk_violations ~ ' — нужна проверка' }}</span></li>
+    </ul>
+    {% if st.path %}<div class="mu sm bk-path" title="{{ st.path }}">{{ st.path }}</div>{% endif %}
+  </section>
+</div>
+
+<details class="box bfold wide" style="margin-top:12px">
+  <summary><b>Настройка копий на сервере</b><span class="mu">Планировщик заданий Windows, копия на другой диск</span></summary>
+  <ol class="bk-todo">
+    <li>Планировщик заданий → «Создать задачу» → триггер «Ежедневно» в нерабочее время (например 02:00).</li>
+    <li>Действие «Запуск программы»: <code>&lt;папка&gt;\.venv\Scripts\flask.exe</code>, аргументы <code>--app wsgi backup --files</code>, рабочая папка — папка программы.</li>
+    <li>Вторая задача — копирование <code>instance\backups</code> на другой диск или сетевое хранилище (например <code>robocopy … /MIR</code>).</li>
+    <li>Раз в месяц — пробное восстановление копии на тестовом компьютере: остановить программу, заменить <code>instance\app.db</code> копией, запустить.</li>
+  </ol>
+</details>
+<details class="box bfold wide" id="heat-dir" open>
+  <summary><b>Папки на сервере</b><span class="mu">папка с PDF-отчётами лазерного раскроя — «⟳ Плавки из папки» у мастера</span></summary>
+  <form method="post" action="{{ url_for('admin.heat_dir') }}" class="inl">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>PDF раскроя <input type="text" name="path" value="{{ heat_dir }}" size="60" placeholder="например C:\AI\Claude\APL\PDF HIT N" aria-label="Папка с PDF раскроя"></label>
+    <button class="btn sec bsm">Сохранить</button>
+  </form>
+  <p class="mu sm">Ищутся файлы «заказ-дробь-толщина-материал…pdf» (25097-05-10-1,4462.pdf), и в подпапках. Ту же папку может поменять мастер в «Лазерной резке». Пусто — кнопка у мастера скрыта.</p>
+</details>
+<details class="box bfold wide">
+  <summary><b>Что ещё не сделано</b><span class="mu">план развития надёжности — docs/11_manual, раздел 11.9</span></summary>
+  <ul class="bk-todo">
+    <li><b>Журнал изменений</b> — сейчас новое значение (отметка, номер плавки, срок) заменяет старое без истории.</li>
+    <li><b>Корзина</b> — удалённый проект или деталь удаляется сразу, вместе с отметками.</li>
+    <li><b>Копия на другой диск / сервер</b> — автоматически (сейчас — задача Планировщика или вручную).</li>
+    <li><b>Проверка связей при записи</b> (<code>foreign_keys=ON</code>) — после исправления найденных ссылок.</li>
+    <li><b>PostgreSQL</b> — при переходе на сервер и большом числе одновременных пользователей.</li>
+  </ul>
+</details>
+{% endblock %}

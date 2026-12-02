@@ -1,0 +1,17 @@
+{# Общие элементы оформления каркаса #}
+
+{# Полоса выполнения «x из y», как cell() в каркасе. a = [выполнено, всего] #}
+{% macro bar(a) -%}
+  {%- if a[1] -%}
+    <div class="bars"><div class="bar"><i style="width:{{ (a[0] * 100 / a[1])|round|int }}%"></i></div><span class="mu nowrap">{{ a[0] }} из {{ a[1] }}</span></div>
+  {%- else -%}<span class="mu">нет</span>{%- endif -%}
+{%- endmacro %}
+
+{# Плашка состояния проекта по сводным цифрам #}
+{% macro state_chip(s) -%}
+  {%- if s.completed -%}<span class="chip s-d">{{ 'Отгружен' if s.shipped else 'Закрыт' }}</span>
+  {%- elif s.work_done -%}<span class="chip s-i">Готов к отгрузке</span>
+  {%- elif s.work[0] or s.rec[0] -%}<span class="chip s-i">В работе</span>
+  {%- elif s.work[1] or s.rec[1] -%}<span class="chip s-w">Ожидает</span>
+  {%- else -%}<span class="chip s-w">Нет работ</span>{%- endif -%}
+{%- endmacro %}

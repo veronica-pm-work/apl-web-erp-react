@@ -1,0 +1,31 @@
+{% extends "layout.html" %}
+{# «Сертификаты из PDF» (инспектор качества, 02.12.2026): предпросмотр — какая плавка части проекта найдена в каком PDF.
+   Запись — кнопкой «Прикрепить». #}
+{% block title %}Сертификаты из PDF · {{ project.number }} · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{{ url_for('heatinsp.index') }}">Плавки</a> › {{ project.number }} › Сертификаты из PDF</div>
+<div class="ord-head"><h1>Сертификаты из PDF · {{ project.number }}</h1>
+  <span class="mu">проверьте и нажмите «Прикрепить» — без этого ничего не меняется</span></div>
+<p class="mu sm">Плавки части проекта в ведомостях участков: <b>{{ heats|join(', ') if heats else 'нет' }}</b></p>
+
+<div class="stat-pills">
+  <span class="sp-i"><b>{{ n_ok }}</b> будет прикреплено</span>
+  <span class="sp-i"><b>{{ items|selectattr('found', 'equalto', [])|list|length }}</b> файлов без подходящей плавки</span>
+</div>
+
+<div class="tw"><table class="lz sheet">
+  <thead><tr><th>Файл</th><th>Найденные плавки</th><th>Примечание</th></tr></thead>
+  <tbody>{% for i in items %}<tr>
+    <td class="sm"><b>{{ i.name }}</b></td>
+    <td>{% for h, where in i.found %}<span class="chip {{ '' if (h, i.name) in have else 's-d' }}" title="найдено: {{ where }}">{{ h }}{% if (h, i.name) in have %} · уже есть{% endif %}</span> {% else %}<span class="chip s-w">нет совпадений с плавками проекта</span>{% endfor %}</td>
+    <td class="mu sm">{{ i.note }}</td></tr>{% endfor %}</tbody>
+</table></div>
+
+<p>
+  {% if n_ok %}<form method="post" action="{{ url_for('heatinsp.certs_apply', project_id=project.id, token=token) }}" class="inl">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn">Прикрепить сертификаты ({{ n_ok }})</button></form>{% endif %}
+  <a class="btn sec" href="{{ url_for('heatinsp.index') }}">{{ 'Отмена' if n_ok else 'Назад к плавкам' }}</a>
+</p>
+{% endblock %}

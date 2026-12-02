@@ -1,0 +1,52 @@
+{% extends "layout.html" %}
+{# «Progress report»: карточки ITP в работе — факт / план / отклонение, статус (полоса: красная — отставание, янтарь —
+   внимание). Открыть — отчёт заказчику (лист ANDRITZ / VALMET / общий). #}
+{% block title %}Progress report · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Progress report</h1><span class="mu">сводная по всем отчётам заказчикам — по заказам</span></div>
+<div class="seg small" style="margin:0 0 10px">
+  <a class="fl{{ ' on' if not closed }}" href="{{ url_for('prg.index') }}">В работе ({{ n_work }})</a>
+  <a class="fl{{ ' on' if closed }}" href="{{ url_for('prg.index', f='closed') }}" title="Закрытые заказы (архив): отчёт и Excel по выполненному заказу">Закрытые ({{ n_closed }})</a>
+</div>
+{% set st = rows|map(attribute='r.status')|list %}
+<div class="stat-pills">
+  <span class="sp-i"><b>{{ rows|length }}</b> {{ 'закрытых заказов' if closed else 'заказов в работе' }}</span>
+  <span class="sp-i{{ ' hot' if 'RED' in st }}"><b>{{ st|select('equalto', 'RED')|list|length }}</b> отставание (RED)</span>
+  <span class="sp-i"><b>{{ st|select('equalto', 'AMBER')|list|length }}</b> внимание (AMBER)</span>
+  <span class="sp-i"><b>{{ st|select('equalto', 'GREEN')|list|length + st|select('equalto', 'DONE')|list|length }}</b> по плану</span>
+</div>
+{% if rows|selectattr('r.pos')|list %}
+<div class="tw"><table class="lz sheet">
+  <thead><tr><th>Заказ</th><th>Заказчик</th><th>Лист</th><th>Факт</th><th>План</th><th>Отклонение</th><th>Прогноз к контракту, дн.</th><th>Статус</th></tr></thead>
+  <tbody>{% for x in rows if x.r.pos %}{% set r = x.r %}<tr>
+    <td class="nowrap"><a href="{{ url_for('prg.view', itp_id=x.itp.id) }}"><b>{{ x.itp.number }}</b></a> {{ x.itp.title }}</td><td>{{ x.itp.customer }}</td><td>{{ r.cust }}</td>
+    <td><b>{{ '%.1f'|format(r.t_act * 100) }}%</b></td><td>{{ '%.1f'|format(r.t_plan * 100) }}%</td><td>{{ '%+.1f'|format((r.t_act - r.t_plan) * 100) }} п.п.</td>
+    <td>{{ '%+d'|format(r.delay) if r.delay is not none else '–' }}</td>
+    <td><span class="chip {{ {'RED': 's-l', 'AMBER': 's-p', 'GREEN': 's-d', 'DONE': 's-d'}.get(r.status, 's-w') }}">{{ r.status }}</span></td></tr>{% endfor %}</tbody>
+</table></div>
+<h2>По заказам</h2>
+{% endif %}
+{% for x in rows %}{% set i, r = x.itp, x.r %}
+<section class="ocard{{ ' st-late' if r.status == 'RED' }}{{ ' st-act' if r.status == 'AMBER' }}">
+  <div class="ocard-top">
+    <div class="ocard-name"><a href="{{ url_for('prg.view', itp_id=i.id) }}"><b>Заказ {{ i.number }}</b></a>
+      <span class="oname">{{ i.title }}</span> <span class="mu">{{ i.customer }}</span>
+      <span class="chip s-i">{{ r.cust }}</span>
+      {% if r.pos %}<span class="chip {{ {'RED': 's-l', 'AMBER': 's-p', 'GREEN': 's-d', 'DONE': 's-d'}.get(r.status, 's-w') }}">{{ r.status }}</span>
+      {% else %}<span class="chip s-w">изделий в заказе нет</span>{% endif %}
+    </div>
+    <span class="inl"><a class="btn sec bsm" href="{{ url_for('prg.view', itp_id=i.id) }}">Открыть</a>
+      <a class="btn sec bsm" href="{{ url_for('prg.export_xlsx', itp_id=i.id) }}" title="Progress report — Excel">⬇ Excel</a></span>
+  </div>
+  {% if r.pos %}<div class="pll-facts">
+    <span><i>Факт</i><b>{{ '%.1f'|format(r.t_act * 100) }}%</b></span>
+    <span><i>План</i><b>{{ '%.1f'|format(r.t_plan * 100) }}%</b></span>
+    <span><i>Отклонение</i><b>{{ '%+.1f'|format((r.t_act - r.t_plan) * 100) }} п.п.</b></span>
+    <span><i>Позиций</i><b>{{ r.pos|length }}</b></span>
+  </div>{% endif %}
+</section>
+{% else %}
+<div class="tw"><div class="empty">{{ 'Закрытых заказов нет.' if closed else 'Заказов в работе нет.' }}</div></div>
+{% endfor %}
+{% endblock %}

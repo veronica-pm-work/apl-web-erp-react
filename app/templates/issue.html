@@ -1,0 +1,124 @@
+{% extends "layout.html" %}
+{# «Выдача в бригаду ВК» (мастер): детали ВК, прошедшие входной контроль ОТК. Часть проекта — свёрнутая строка
+   (сколько ждут выдачи + «Отдать всё»); внутри — детали. Пояснения — в руководстве. #}
+{% from "_fields.html" import cf_head, cf_cells with context %}
+{% from "_vk_files.html" import vk_links with context %}
+{% block title %}Выдача ВК в бригаду · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Выдача ВК в бригаду</h1></div>
+
+<div class="hr-tiles">
+  <div class="{{ 'alert' if n_send }}"><b>{{ n_send }}</b><span>ждут отправки на ВК</span></div>
+  <div class="{{ 'alert' if counts.wait }}"><b>{{ counts.wait }}</b><span>ждут выдачи</span></div>
+  <div><b>{{ counts.given }}</b><span>отданы в бригаду</span></div>
+</div>
+
+{% if send_groups %}
+{# Шаг 1 мастера (02.12.2026): снабжение заказало — отправьте детали на ВК; потом их принимает склад #}
+<div class="box" id="to-send">
+  <h2 style="margin:0 0 6px">Отправить на ВК</h2>
+  <p class="mu sm" style="margin:0 0 8px">Снабжение заказало эти детали. Отправьте их на внешнюю кооперацию и нажмите «Отправлено на ВК» —
+    после этого склад сможет принять их по приходу, затем ОТК проверит, и вы отдадите их в бригаду.</p>
+  {% for project, sparts in send_groups %}
+  <div class="jr" style="padding:8px 0;border-top:1px solid var(--bd,#d9dee5)">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <b>{{ project.number }}</b><span class="mu">{% for pr in project.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+      <span class="chip s-p">ждут отправки: {{ sparts|length }}</span><span class="sp"></span>
+      {% if can_issue %}
+      <form method="post" action="{{ url_for('main.dispatch', project_id=project.id) }}" class="inl"
+            onsubmit="return confirm('Отметить «Отправлено на ВК» на все заказанные детали проекта №{{ project.number }}?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="all" value="1">
+        <input type="hidden" name="next" value="{{ request.full_path }}#to-send">
+        <button class="btn bsm">Отправлено на ВК — всё по {{ project.number }}</button></form>{% endif %}
+    </div>
+    <ul class="mu sm" style="margin:6px 0 0;padding-left:18px">
+      {% for part in sparts %}<li>{{ part.drawing_no }}{% if part.material %} · {{ part.material }}{% endif %} — {{ part.qty_plan|qty }} шт{% if part.expected_text %} · ожидается {{ part.expected_text }}{% endif %}
+        {% if can_issue %}<form method="post" action="{{ url_for('main.dispatch', project_id=project.id) }}" class="inl">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="part_ids" value="{{ part.id }}">
+          <input type="hidden" name="next" value="{{ request.full_path }}#to-send"><button class="btn sec bsm">Отправлено на ВК</button></form>{% endif %}</li>{% endfor %}
+    </ul>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="ord-bar">
+  <input type="search" class="ofind" placeholder="Найти: часть проекта или чертёж" aria-label="Найти">
+  <div class="seg small">
+    {% for key, label in filters.items() %}<a class="fl{% if key == f %} on{% endif %}" href="{{ url_for('main.iss', f=key, project=project_id or None) }}">{{ label }}</a>{% endfor %}
+  </div>
+</div>
+
+{% set by = namespace(items=[]) %}
+{% for part in rows %}{% if not by.items or by.items[-1][0].id != part.project_id %}{% set by.items = by.items + [(part.project, [])] %}{% endif %}{% set _ = by.items[-1][1].append(part) %}{% endfor %}
+{% set waiting = {} %}{% for pr, n in groups %}{% set _ = waiting.update({pr.id: n}) %}{% endfor %}
+
+{% for project, parts in by.items %}
+<details class="jr ogroup-vk" id="iss-{{ project.id }}" data-s="{{ (project.number ~ ' ' ~ (parts|map(attribute='drawing_no')|join(' ')))|lower }}"{% if project_id %} open{% endif %}>
+  <summary>
+    <b>{{ project.number }}</b>
+    <span class="mu">{% for pr in project.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+    <span class="mu">деталей: {{ parts|length }}</span>
+    {% if waiting.get(project.id) %}<span class="chip s-p">ждут выдачи: {{ waiting[project.id] }}</span>{% else %}<span class="chip s-d">всё отдано</span>{% endif %}
+    <span class="sp"></span>
+    {% if can_issue and waiting.get(project.id) %}
+    <form method="post" action="{{ url_for('main.issue', project_id=project.id) }}" class="inl" onclick="event.stopPropagation()"
+          onsubmit="return confirm('Отметить «Отданы в бригаду» на все проверенные детали проекта №{{ project.number }}?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="all" value="1">
+      <input type="hidden" name="at" value="{{ now_value }}"><input type="hidden" name="next" value="{{ request.full_path }}#iss-{{ project.id }}">
+      <button class="btn sec bsm">Отдать всё по {{ project.number }}</button></form>{% endif %}
+  </summary>
+  {% set vk_all = project.vk_files|selectattr('part_id', 'none')|list %}
+  {% if vk_all %}<div class="ocard-body itp-brig">{{ vk_links(vk_all, false, 'Файлы ведомости:') }}</div>{% endif %}
+  <div class="tw scroll">
+  <table class="vkt">
+    <thead><tr><th>Чертёж</th><th>Кол.</th><th>Проверено ОТК</th><th>Отдано</th>{{ cf_head(cfields) }}<th></th></tr></thead>
+    <tbody>
+    {% for part in parts %}
+    {% set passes = part.checks|selectattr('verdict', 'equalto', 'pass')|list %}
+    <tr>
+      <td><b>{{ part.drawing_no }}</b>{% if part.material %}<div class="mu sm">{{ part.material }}</div>{% endif %}
+        {% if part.vk_files %}<div>{{ vk_links(part.vk_files) }}</div>{% endif %}
+        {% if part.issue_lots|length + passes|length > 2 %}<details class="sm"><summary class="lnk">история</summary>
+          <ul class="mu" style="margin:4px 0 0;padding-left:16px">{% for at, what, by, note in part.history %}<li>{{ at|dt }} — {{ what }}{% if by %} · {{ by.display_name }}{% endif %}</li>{% endfor %}</ul></details>{% endif %}</td>
+      <td>{{ part.qty_plan|qty }}</td>
+      <td class="mu">{{ part.qty_passed|qty }} из {{ part.qty_plan|qty }}{% if passes %} · {{ (passes[-1].checked_at|dt).split(' ')[0] }}{% if passes[-1].checked_by %} · {{ passes[-1].checked_by.display_name }}{% endif %}{% endif %}</td>
+      <td class="mu">{{ part.qty_issued|qty }}</td>
+      {{ cf_cells('iss', cfields, cvals, part.id) }}
+      <td class="act-c">
+        {% if part.qty_to_issue > 0 and can_issue %}
+        <form method="post" action="{{ url_for('main.issue', project_id=part.project_id) }}" class="inl">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="part_ids" value="{{ part.id }}">
+          <input type="hidden" name="at" value="{{ now_value }}"><input type="hidden" name="next" value="{{ request.full_path }}#iss-{{ project.id }}">
+          <input type="number" name="qty_{{ part.id }}" value="{{ part.qty_to_issue|qty }}" min="0" max="{{ part.qty_to_issue|qty }}" step="any"
+                 style="width:80px" title="Сколько отдано сейчас (можно часть)" aria-label="Сколько отдано {{ part.drawing_no }}">
+          <button class="btn bsm">Отданы в бригаду</button></form>
+        {% elif part.qty_to_issue > 0 %}<span class="chip s-w">ждёт выдачи {{ part.qty_to_issue|qty }}</span>
+        {% elif part.issue %}<span class="chip s-d" title="{{ part.issue.issued_by.display_name if part.issue.issued_by else '' }}, {{ part.issue.issued_at|dt }}">✓ отданы {{ (part.issue.issued_at|dt).split(' ')[0] }}</span>
+        {% else %}<span class="chip s-p">отдано {{ part.qty_issued|qty }}, ждём контроля остальных</span>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</details>
+{% else %}
+<div class="tw"><div class="empty">{% if f == 'wait' %}Выдавать нечего — детали появятся здесь после входного контроля ОТК.{% else %}Деталей нет.{% endif %}</div></div>
+{% endfor %}
+<div class="empty" id="o-none" hidden>Ничего не найдено.</div>
+<script>
+(function () {
+  var b = location.hash && document.getElementById(location.hash.slice(1));   /* после действия — раскрыть часть */
+  if (b && b.tagName === "DETAILS") b.open = true;
+  var q = document.querySelector(".ofind"), blocks = document.querySelectorAll(".ogroup-vk");   /* поиск */
+  if (!q) return;
+  q.oninput = function () {
+    var s = q.value.trim().toLowerCase(), shown = 0;
+    blocks.forEach(function (d) { var ok = !s || d.dataset.s.indexOf(s) >= 0; d.hidden = !ok; shown += ok; if (s && ok) d.open = true; });
+    document.getElementById("o-none").hidden = shown > 0;
+  };
+})();
+</script>
+{% endblock %}

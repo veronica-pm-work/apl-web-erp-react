@@ -1,0 +1,26 @@
+{# Колонки, которые IT добавил в модуль («Шаблоны модулей»). Изменяет — поле ввода, Видит — только значение. #}
+{% macro cf_head(cfields) -%}
+  {%- for f in cfields %}<th class="cf" title="Колонка добавлена IT ({{ f.TYPES[f.ftype] }})">{{ f.label }}</th>{% endfor -%}
+{%- endmacro %}
+
+{% macro cf_cells(module, cfields, cvals, entity_id) -%}
+  {%- for f in cfields %}{% set v = cvals.get((f.id, entity_id), '') %}
+  <td class="cf">
+    {%- if can_edit(module, f.key) %}
+    <form method="post" action="{{ url_for('main.custom_value_save', field_id=f.id, entity_id=entity_id) }}" class="cfv">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ request.full_path }}">
+      {%- if f.ftype == 'bool' %}
+        <input type="hidden" name="value" value="">
+        <label class="chk"><input type="checkbox" name="value" value="1"{% if v == '1' %} checked{% endif %} onchange="this.form.submit()" aria-label="{{ f.label }}"></label>
+      {%- elif f.ftype == 'date' %}
+        <input type="date" name="value" value="{{ v }}" onchange="this.form.submit()" aria-label="{{ f.label }}">
+      {%- else %}
+        <input type="text" name="value" value="{{ v }}" maxlength="500"{% if f.ftype == 'number' %} inputmode="decimal" style="width:90px"{% endif %} aria-label="{{ f.label }}">
+        <button class="fl" title="Сохранить">✓</button>
+      {%- endif %}
+    </form>
+    {%- else %}{{ field_display(f, v) }}{% endif -%}
+  </td>
+  {%- endfor -%}
+{%- endmacro %}

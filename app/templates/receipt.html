@@ -1,0 +1,70 @@
+{% extends "layout.html" %}
+{# Склад: приёмка покупных (ПК) и поставки заказчика (ПЗ). Часть проекта — свёрнутая строка («получено 3 из 8»,
+   «Получено всё»), внутри — позиции с одной кнопкой «Получено». Как «Приёмка деталей ВК». Пояснения — в руководстве. #}
+{% from "_cards.html" import mini %}
+{% block title %}{{ spec.t }} · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>{{ spec.t }}</h1>
+  <div class="seg small">
+    <a class="fl{% if f == 'open' %} on{% endif %}" href="{{ url_for('ext.receipt', kind=kind) }}">Ждут получения</a>
+    <a class="fl{% if f == 'all' %} on{% endif %}" href="{{ url_for('ext.receipt', kind=kind, f='all') }}">Все</a>
+  </div>
+</div>
+{% set all_rows = groups.values()|sum(start=[]) %}
+{% set left = all_rows|rejectattr('op.state', 'equalto', 'd')|list|length %}
+<div class="stat-pills">
+  <span class="sp-i{{ ' hot' if left }}"><b>{{ left }}</b> ждут получения</span>
+  {% if f == 'all' %}<span class="sp-i"><b>{{ all_rows|length - left }}</b> на складе</span>{% endif %}
+</div>
+
+{% for project, rows in groups.items() %}
+{% set got = rows|selectattr('op.state', 'equalto', 'd')|list|length %}
+<details class="jr ogroup-vk" id="p-{{ project.id }}">
+  <summary>
+    <b>{{ project.number }}</b>
+    <span class="mu">{% for pr in project.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+    {% if got < rows|length %}<span class="chip s-p">ждут: {{ rows|length - got }}</span>{% else %}<span class="chip s-d">✓ всё на складе</span>{% endif %}
+    <span class="sp"></span>
+    {{ mini('Получено', [got, rows|length]) }}
+    {% if editable and got < rows|length %}
+    <form method="post" action="{{ url_for('ext.receipt_all', kind=kind, project_id=project.id) }}" class="inl" onclick="event.stopPropagation()"
+          onsubmit="return confirm('Отметить полученными все позиции {{ spec.code }} в {{ project.number }} ({{ rows|length - got }})?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="f" value="{{ f if f != 'open' else '' }}">
+      <button class="btn sec bsm">Получено всё</button></form>{% endif %}
+  </summary>
+  <div class="tw scroll">
+  <table class="lz sheet">
+    <thead><tr><th>Позиция</th><th class="c">Кол-во</th><th>Примечание</th>{% if editable %}<th class="act-h">На складе</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for r in rows %}{% set op = r.op %}
+      <tr id="r-{{ op.id }}" class="{{ 'done' if op.state == 'd' }}">
+        <td><b>{{ r.drawing }}</b>{% if r.pos %} <span class="mu">поз. {{ r.pos }}</span>{% endif %}
+          <div class="mu sm">{{ r.comp.nr }}{% if r.comp.name %} · {{ r.comp.name }}{% endif %}</div></td>
+        <td class="c"><b>{{ r.comp.qty|qty if r.comp.qty is not none else '' }}</b></td>
+        <td class="mu sm">{{ r.comp.note or '' }}</td>
+        {% if editable %}<td class="act-c"><div class="mk">
+          {% if op.state == 'd' %}<span class="chip s-d" title="{{ op.done_by.display_name if op.done_by else '' }}{% if op.done_at %}, {{ op.done_at|dt }}{% endif %}">✓ на складе{% if op.done_at %} {{ (op.done_at|dt).split(' ')[0] }}{% endif %}</span>{% endif %}
+          <form method="post" action="{{ url_for('ext.receipt_mark', kind=kind, op_id=op.id) }}" class="inl">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="f" value="{{ f if f != 'open' else '' }}">
+            {% if op.state == 'd' %}<input type="hidden" name="done" value="0"><button class="lc-undo" title="Снять отметку">снять</button>
+            {% else %}<input type="hidden" name="done" value="1"><button class="btn bsm">Получено</button>{% endif %}
+          </form>
+        </div></td>{% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</details>
+{% else %}
+<div class="tw"><div class="empty">{% if f == 'open' %}Всё получено 👍{% else %}Позиций {{ spec.code }} нет.{% endif %}</div></div>
+{% endfor %}
+<script>
+(function () {  /* после «Получено» (#r-<строка>) — раскрыть её часть проекта и показать строку */
+  var row = location.hash && document.getElementById(location.hash.slice(1));
+  var box = row && row.closest("details");
+  if (box) { box.open = true; row.scrollIntoView({block: "center"}); }
+})();
+</script>
+{% endblock %}

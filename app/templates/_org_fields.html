@@ -1,0 +1,38 @@
+{# Отдел, роль в отделе, подгруппа — общая часть форм «Новый сотрудник» и карточки сотрудника (IT).
+   u — сотрудник или none (новый); depts — отделы (без профилей ролей); roles — {код отдела: [DeptRole]};
+   sgs — {код отдела: [подгруппы]}. Роли и подгруппы показываются только выбранного отдела; базовая роль —
+   «Сотрудник» (пустое значение); у руководителя подгруппы нет. #}
+{% set cur_dept = u.org_dept if u else '' %}
+{% set cur_role = (u.dept_role_code or '') if u else '' %}
+{% set cur_sg = (u.org.subgroup_id if u and u.org else none) %}
+<label>Отдел<select name="role" required class="org-dept">{% for d in depts %}<option value="{{ d.code }}"{% if d.code == cur_dept %} selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></label>
+<label>Роль в отделе<select name="dept_role" class="org-role">
+  <option value="">Сотрудник</option>
+  {% for code, items in roles.items() %}{% for r in items %}
+  <option value="{{ r.code }}" data-d="{{ code }}" data-head="{{ 1 if r.is_head else 0 }}"{% if r.code == cur_role %} selected{% endif %}>{{ r.name }}</option>
+  {% endfor %}{% endfor %}</select></label>
+<label class="org-sgl">Подгруппа<select name="subgroup" class="org-sg">
+  <option value="">— без подгруппы —</option>
+  {% for code, items in sgs.items() %}{% for sg in items %}
+  <option value="{{ sg.id }}" data-d="{{ code }}"{% if sg.id == cur_sg %} selected{% endif %}>{{ sg.name }}</option>
+  {% endfor %}{% endfor %}</select></label>
+<script>
+(function () {
+  var s = document.currentScript, form = s.closest("form");
+  var dept = form.querySelector(".org-dept"), role = form.querySelector(".org-role"), sg = form.querySelector(".org-sg");
+  function only(sel) {  /* в списке — только варианты выбранного отдела */
+    var any = false;
+    sel.querySelectorAll("option[data-d]").forEach(function (o) { var ok = o.dataset.d === dept.value; o.hidden = !ok; any = any || ok;
+      if (!ok && o.selected) sel.value = ""; });
+    return any;
+  }
+  function apply() {
+    only(role);
+    var opt = role.options[role.selectedIndex], head = opt && opt.dataset.head === "1";
+    var off = head || !only(sg);
+    sg.disabled = off; if (off) sg.value = "";
+    form.querySelector(".org-sgl").classList.toggle("mu", off);
+  }
+  dept.addEventListener("change", apply); role.addEventListener("change", apply); apply();
+})();
+</script>

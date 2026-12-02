@@ -1,0 +1,114 @@
+{% extends "layout.html" %}
+{# Предпросмотр загрузки (технолог): шапка файла — строкой, итоги — плашками, предупреждения — заметным свёрнутым
+   блоком, состав — свёрнутым списком (уровень — цветной полосой); внизу — решение: конструктор, режим деталей ВК,
+   «Подтвердить и сохранить». До подтверждения в базу ничего не записано. #}
+{% block title %}Предпросмотр загрузки · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% set back = ('Загрузка проекта TRL', url_for('main.start_order')) if current_user.role == 'techhead' else ('Загрузка проекта', url_for('main.projects')) %}
+<div class="crumb"><a href="{{ back[1] }}">{{ back[0] }}</a> › Предпросмотр</div>
+<div class="ord-head"><h1>Предпросмотр · проект {{ draft.project_number }}</h1>
+  <span class="mu" title="{% if data.fmt == 'trace' %}таблица начинается на {{ data.sheet }}{% else %}лист «{{ data.sheet }}», заголовок в строке {{ data.header_row }}{% endif %}">{{ data.fmt_label }} · {{ data.filename }}</span>
+</div>
+
+{% if data.header %}
+<div class="sheet-hdr">
+  {% for label in ('Код', 'Наименование', 'Количество', 'Партнер', 'Заказ', 'Заказ партнера', 'Дата отгрузки', 'Партия') %}
+    {% if data.header[label] %}<span><i>{{ label }}</i> {{ data.header[label] }}</span>{% endif %}
+  {% endfor %}
+  <span><i>Технолог</i> {{ current_user.display_name }}</span>
+  {% if data.fmt == 'trace' and data.technologist %}<span><i>Конструктор (в файле)</i> {{ data.technologist }}</span>
+  {% elif data.technologist and data.technologist != current_user.display_name %}<span><i>Исполнитель (в файле)</i> {{ data.technologist }}</span>{% endif %}
+</div>
+{% endif %}
+
+<div class="stat-pills">
+  <span class="sp-i"><b>{{ data.components|length }}</b> позиций</span>
+  <span class="sp-i"><b>{{ data.operations|sum(attribute=1) }}</b> работ</span>
+  <span class="sp-i"><b>{{ data.operations|length }}</b> видов работ</span>
+  <span class="sp-i"><b>{{ data.parts|length }}</b> деталей ВК</span>
+  {% if data.warnings %}<span class="sp-i hot"><b>{{ data.warnings|length }}</b> предупреждений</span>{% endif %}
+</div>
+
+{# что произойдёт: проект / изделие уже есть — коротко #}
+{% if prod_stats %}
+<div class="sheet-req">Изделие «{{ prod_stats.product.name or prod_stats.product.code }}» уже есть в проекте — дополнится:
+  новых позиций <b>{{ prod_stats.new }}</b>, совпадают {{ prod_stats.same }}{% if prod_stats.missing %}, в базе есть и не в файле {{ prod_stats.missing }} (не удаляются){% endif %}.
+  Отметки о выполнении не сбрасываются.</div>
+{% elif project_exists %}
+<div class="sheet-req">Проект {{ draft.project_number }} уже есть — в него добавится новое изделие.</div>
+{% endif %}
+
+{% if data.warnings %}
+<details class="box bfold wide warnb" id="warn" open>
+  <summary><b>Предупреждения</b><span class="mu">{{ data.warnings|length }} — проверьте перед сохранением</span></summary>
+  <ul class="warn-l">{% for w in data.warnings %}<li>{{ w }}</li>{% endfor %}</ul>
+</details>
+{% endif %}
+
+{% if data.operations %}
+<details class="box bfold wide" id="ops">
+  <summary><b>Работы в маршрутах</b><span class="xchips">{% for code, n in data.operations[:8] %}<span class="xc">{{ code }} <b>{{ n }}</b></span>{% endfor %}{% if data.operations|length > 8 %}<span class="mu">…</span>{% endif %}</span></summary>
+  <div class="xchips">{% for code, n in data.operations %}<span class="xc">{{ code }} <b>{{ n }}</b></span>{% endfor %}</div>
+  {% if not data.parts %}<p class="mu sm" style="margin:8px 0 0">Работ ВК (ВК, ВК(…), ОТК(ВК)) нет — в «Перечень деталей ВК» ничего не попадёт.</p>{% endif %}
+</details>
+{% endif %}
+
+<details class="box bfold wide" id="comp">
+  <summary><b>Состав</b><span class="mu">{{ data.components|length }} позиций — как в файле</span></summary>
+  <div class="tw scroll">
+  <table class="lz sheet">
+    <thead><tr><th>№ комп.</th><th>№ чертежа</th><th>Наименование</th><th class="c">Кол-во</th><th>Маршрут</th></tr></thead>
+    <tbody>
+    {% for c in data.components %}
+      <tr><td class="c mu">{{ c.nr }}</td>
+        <td class="lvc nowrap" style="--lc:var(--lv{{ [c.level or 1, 7]|min }})"><b>{{ c.code }}</b></td>
+        <td>{{ c.name or '' }}</td><td class="c">{{ c.qty|qty if c.qty is not none else '' }}</td>
+        <td><div class="route">{% for op in c.ops %}<span>{{ op.code }}</span>{% endfor %}</div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</details>
+
+{# решение — внизу, одна заметная кнопка #}
+<form method="post" action="{{ url_for('main.import_confirm', token=draft.token) }}" class="box wide confirm-b">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if stats %}
+    <div class="cf-row"><b>Детали ВК</b> <span class="mu">в проекте уже {{ stats.project.parts|length }}: новых {{ stats.new }}, есть {{ stats.same }}{% if stats.excluded %}; убраны технологом из списка ВК (не добавятся): {{ stats.excluded }}{% endif %}</span></div>
+    <label class="opt"><input type="radio" name="mode" value="add" checked>
+      <span><b>Добавить недостающие</b> — существующие не меняются</span></label>
+    <label class="opt"><input type="radio" name="mode" value="replace">
+      <span><b>Заменить список</b> — детали, которых нет в файле, удалятся ({{ stats.removed }}){% if stats.removed_received %}; уже заказанные или принятые не удаляются ({{ stats.removed_received }}){% endif %}; у остальных приёмка и контроль сохраняются</span></label>
+  {% else %}
+    <input type="hidden" name="mode" value="add">
+    {% if data.parts %}<div class="cf-row mu sm">В «Перечень деталей ВК» добавятся {{ data.parts|length }} деталей — лишние можно убрать на странице проекта до «Чертежи выданы в производство»; при выдаче ведомость уйдёт в снабжение сама.</div>{% endif %}
+  {% endif %}
+  {% if bom_clash %}<div class="cf-row"><span class="chip s-l">изделие уже оформлено как BOM — маршрутку не загружают, работы проставляются в BOM</span></div>{% endif %}
+  {% if data.components %}
+  {% if renamed %}<div class="cf-row"><span class="chip s-p">в файле — {{ draft.project_number }}: это изделие переименовано в {{ renamed.number }} — маршрутка дозагрузится в него</span></div>{% endif %}
+  {# № заказа — только из списка открытых заказов (защита от опечатки); «Заказа нет в списке» — ввести вручную:
+     исключительный путь — шаблон заказа, дальше руководитель технологического отдела (24.11.2026) #}
+  <div class="cf-row"><label><b>№ заказа</b> <span class="mu sm">— изделие привязывается к карточке заказа</span>
+    {% if itp_required %}<select name="order_sel" id="order-sel" aria-label="Заказ" onchange="document.getElementById('order-new').hidden = this.value !== '__new'; document.getElementById('order-no').required = this.value === '__new';">
+      {% for i in itps %}<option value="{{ i.number }}"{% if itp_pick and itp_pick.id == i.id %} selected{% endif %}>{{ i.number }} · {{ i.title or '' }} {{ i.customer or '' }}</option>{% endfor %}
+      <option value="__new"{% if not itp_pick %} selected{% endif %}>Заказа нет в списке — ввести вручную</option></select>
+    {% endif %}</label>
+    <label id="order-new"{% if itp_pick and itp_required %} hidden{% endif %}><span class="mu sm">№ заказа вручную</span>
+      <input type="text" name="order_no" id="order-no" value="{{ order_no }}" maxlength="20" style="width:140px"{% if not itp_pick or not itp_required %} required{% endif %}{% if not itp_required %} readonly{% endif %}></label>
+    <label><b>Дробь</b> <input type="text" name="frac" value="{{ frac }}" maxlength="20" style="width:90px" placeholder="01"{% if not itp_required %} readonly{% endif %}></label>
+    {% if itp_pick %}<span class="chip s-i">в файле заказ {{ itp_pick.number }}{% if itp_pick.customer %} · {{ itp_pick.customer }}{% endif %}</span>
+    {% else %}<span class="chip s-p">заказа {{ order_no }} в списке нет — при вводе вручную создастся шаблон заказа, дальше — руководитель технологического отдела</span>{% endif %}</div>
+  {% endif %}
+  {% if data.components %}
+  <div class="cf-row"><label><b>Конструктор</b>
+    <select name="designer_id"{% if designer_locked %} disabled title="Конструктор назначен в ITP руководителем конструкторского отдела — его не меняют при загрузке"{% endif %}>
+      <option value="">— без проработки конструктора —</option>
+      {% for u in designers %}<option value="{{ u.id }}"{% if current_designer and current_designer.id == u.id %} selected{% endif %}>{{ u.display_name }}{{ ' — без проработки конструктора' if u.role == 'techhead' }}</option>{% endfor %}
+    </select></label>
+    {% if not designers %}<span class="mu sm">в конструкторском отделе нет сотрудников (IT)</span>{% endif %}</div>
+  {% endif %}
+  <div class="cf-act"><button class="btn">✓ Подтвердить и сохранить</button>
+    <a class="lc-undo" href="{{ back[1] }}">отмена</a></div>
+</form>
+{% endblock %}

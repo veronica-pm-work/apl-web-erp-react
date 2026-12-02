@@ -1,0 +1,235 @@
+{% extends "layout.html" %}
+{# «Детали ВК» (технолог), «Снабжение», «Приёмка деталей ВК», «Входной контроль ВК» — один шаблон.
+   Вверху — цепочка шагов со счётчиками (щелчок — показать детали на этом шаге); часть проекта — свёрнутый блок с кнопкой
+   на всю часть; у детали — 5 точек пути (кто и когда — при наведении). #}
+{% from "_fields.html" import cf_head, cf_cells with context %}
+{% from "_vk_files.html" import vk_links, vk_upload with context %}
+{% block title %}{{ title }} · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% set chips = {'sheet': ('s-w', 'Ведомость не отправлена'), 'order': ('s-w', 'Ждёт заказа'), 'send': ('s-w', 'Ждёт отправки на ВК (мастер)'), 'recv': ('s-w', 'Ждёт приёмки'), 'qc': ('s-p', 'Ждёт контроля'), 'done': ('s-d', 'Готово')} %}
+{% if screen == 'acc' %}{% set chips = {'sheet': ('s-w', 'Ещё не заказано'), 'order': ('s-w', 'Ещё не заказано'), 'send': ('s-w', 'Ждёт отправки на ВК'), 'recv': ('s-w', 'Ожидает'), 'qc': ('s-d', 'Принято'), 'done': ('s-d', 'Принято')} %}{% endif %}
+{% if screen == 'sup' %}{% set chips = {'order': ('s-w', 'Ждёт заказа'), 'send': ('s-p', 'Заказано, мастер отправляет на ВК'), 'recv': ('s-p', 'Заказано, ждёт прихода'), 'qc': ('s-d', 'Принято складом'), 'done': ('s-d', 'Проверено ОТК')} %}{% endif %}
+{# шаг цепочки: (состояние детали, подпись, фильтр) #}
+{% set stages = [('sheet', 'Ведомость', 'sheet'), ('order', 'Заказ', 'ord'), ('send', 'Отправка на ВК', 'send'), ('recv', 'Приёмка', 'recv'), ('qc', 'Контроль', 'qc'), ('done', 'Готово', 'done')] %}
+{% if screen == 'sup' %}{% set stages = stages[1:] %}{% endif %}
+
+<div class="ord-head"><h1>{{ title }}</h1></div>
+
+{# ---------- цепочка: сколько деталей сейчас на каждом шаге ---------- #}
+<nav class="pipe" aria-label="Шаги цепочки кооперации">
+  {% for key, label, fk in stages %}
+    {% set n = counts[key] %}
+    {% if fk in filters %}<a class="pstep{{ ' on' if f == fk }}{{ ' has' if n }}{{ ' hot' if n and key == 'sheet' }}" href="{{ url_for(request.endpoint, f=fk, project=project_id or None) }}"
+       title="{{ filters[fk] }}: {{ n }}">
+    {% else %}<span class="pstep{{ ' has' if n }}">{% endif %}
+      <b>{{ n }}</b><span>{{ label }}</span>
+    {% if fk in filters %}</a>{% else %}</span>{% endif %}
+    {% if not loop.last %}<i class="parr" aria-hidden="true">›</i>{% endif %}
+  {% endfor %}
+</nav>
+
+<div class="ord-bar">
+  <input type="search" class="ofind" placeholder="Найти: часть проекта или чертёж" aria-label="Найти">
+  <div class="seg small">
+    {% for key in ('mine', 'work', 'nodate', 'late', 'ordd', 'rcvd', 'all', 'arch') %}{% if key in filters %}<a class="fl{% if key == f %} on{% endif %}{{ ' hot' if (key == 'nodate' and n_nodate|default(0)) or (key == 'late' and n_late|default(0)) or (key == 'mine' and n_mine|default(0)) }}" href="{{ url_for(request.endpoint, f=key, project=project_id or None) }}"{% if key == 'arch' %} title="Детали завершённых заказов — видны столько месяцев, сколько задал IT; потом только в базе"{% endif %}>{{ filters[key] }}{% if key == 'nodate' %} ({{ n_nodate|default(0) }}){% elif key == 'late' %} ({{ n_late|default(0) }}){% elif key == 'mine' %} ({{ n_mine|default(0) }}){% elif key == 'arch' %} ({{ n_arch|default(0) }}){% endif %}</a>{% endif %}{% endfor %}
+  </div>
+  {% if screen == 'sup' and can_order and order_groups %}
+  <label class="mu" title="Подставить во все поля «ожидается» на странице">Дата прихода для всех <input type="date" id="exp-all"
+    oninput="document.querySelectorAll('input[name=expected]').forEach(function (i) { i.value = this.value; }, this)"></label>{% endif %}
+</div>
+
+{% set by_project = namespace(items=[]) %}
+{% for part, st in rows %}{% if not by_project.items or by_project.items[-1][0].id != part.project_id %}{% set by_project.items = by_project.items + [(part.project, [])] %}{% endif %}{% set _ = by_project.items[-1][1].append((part, st)) %}{% endfor %}
+{% set sheet_n = {} %}{% for pr, n in sheet_groups %}{% set _ = sheet_n.update({pr.id: n}) %}{% endfor %}
+{% set order_n = {} %}{% for pr, n in order_groups %}{% set _ = order_n.update({pr.id: n}) %}{% endfor %}
+
+{% macro track(part) -%}
+  {% set steps = [('Ведомость отправлена', part.sheet.sent_at if part.sheet else none, part.sheet.sent_by if part.sheet else none),
+                  ('Заказано', part.order.ordered_at if part.order else none, part.order.ordered_by if part.order else none),
+                  ('Принято складом', part.received_at, part.received_by),
+                  ('Входной контроль пройден', part.inspected_at, part.inspected_by),
+                  ('Отданы в бригаду', part.issue.issued_at if part.issue else none, part.issue.issued_by if part.issue else none)] %}
+  {% set cur = namespace(done=true) %}
+  <span class="track">{% for label, at, by in steps %}
+    {% if at %}<i class="t-d" title="{{ label }}: {{ by.display_name if by else '' }} {{ (at|dt).split(' ')[0] }}"></i>
+    {% elif cur.done %}<i class="t-c" title="Следующий шаг: {{ label }}"></i>{% set cur.done = false %}
+    {% else %}<i title="{{ label }}"></i>{% endif %}
+  {% endfor %}</span>
+{%- endmacro %}
+
+{# сколько принято / проверено / брак / отдано — когда приёмка или контроль шли частями #}
+{% macro progress(part) -%}
+  {% set rcv = part.qty_received - part.qty_failed %}
+  {% if part.qty_received > 0 and (rcv < part.qty_plan or part.qty_failed > 0 or part.qty_passed < part.qty_plan) %}
+  <div class="hint">принято {{ rcv|qty }} из {{ part.qty_plan|qty }}{% if part.qty_passed %} · прошло контроль {{ part.qty_passed|qty }}{% endif %}{% if part.qty_wait_qc %} · ждёт контроля {{ part.qty_wait_qc|qty }}{% endif %}{% if part.qty_failed %} · брак {{ part.qty_failed|qty }}{% endif %}{% if part.qty_issued %} · в бригаде {{ part.qty_issued|qty }}{% endif %}</div>
+  {% endif %}
+{%- endmacro %}
+
+{# история детали: все приёмки, проверки, повторные заказы, выдачи — с датами (видно, разом или частями) #}
+{% macro history(part) -%}
+  {% set ev = part.history %}
+  {% if ev|length > 1 %}
+  <details class="sm"><summary class="lnk">история ({{ ev|length }})</summary>
+    <ul class="mu" style="margin:4px 0 0;padding-left:16px">{% for at, what, by, note in ev %}
+      <li>{{ at|dt }} — {{ what }}{% if by %} · {{ by.display_name }}{% endif %}{% if note %} · {{ note }}{% endif %}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+{%- endmacro %}
+
+{% for project, items in by_project.items %}
+<details class="jr ogroup-vk" id="vk-{{ project.id }}" data-s="{{ (project.number ~ ' ' ~ (items|map(attribute=0)|map(attribute='drawing_no')|join(' ')))|lower }}"{% if project_id %} open{% endif %}>{# «Детали ВК» технолога — части проектов свёрнуты; раскрыта, если открыта одна (?project=) или после действия (#vk-…) #}
+  <summary>
+    <b>{{ project.number }}</b>
+    <span class="mu">{% for pr in project.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+    <span class="mu">деталей: {{ items|length }}</span>
+    {% for key in ('sheet', 'order', 'send', 'recv', 'qc', 'done') %}{% set n = items|selectattr(1, 'equalto', key)|list|length %}{% if n and key in chips %}<span class="chip {{ chips[key][0] }}">{{ chips[key][1]|lower }}: {{ n }}</span>{% endif %}{% endfor %}
+    <span class="sp"></span>
+    {% if screen == 'coop' and can_sheet and sheet_n.get(project.id) %}
+    <form method="post" action="{{ url_for('main.sheet', project_id=project.id) }}" class="inl" onclick="event.stopPropagation()"
+          onsubmit="return confirm('Отметить: ведомость по проекту №{{ project.number }} отправлена в снабжение?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}#vk-{{ project.id }}">
+      <button class="btn bsm">Ведомость отправлена</button></form>{% endif %}
+    {% if screen == 'sup' and can_order and order_n.get(project.id) %}
+    <form method="post" action="{{ url_for('main.order', project_id=project.id) }}" class="inl" onclick="event.stopPropagation()"
+          onsubmit="return confirm('Отметить «Заказано» на все детали проекта №{{ project.number }}?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="all" value="1">
+      <input type="hidden" name="at" value="{{ now_value }}">
+      <input type="hidden" name="expected" value="">{# дата прихода — потом в строке детали (необязательно) #}
+      <input type="hidden" name="next" value="{{ request.full_path }}#vk-{{ project.id }}">
+      <button class="btn bsm">Заказано всё по {{ project.number }}</button></form>{% endif %}
+    <a class="lnk" href="{{ url_for('main.project', project_id=project.id) }}#vk" onclick="event.stopPropagation()">открыть проект</a>
+  </summary>
+  {% set vk_all = project.vk_files|selectattr('part_id', 'none')|list %}
+  {% if vk_all or can_vk %}<div class="ocard-body itp-brig">{{ vk_links(vk_all, can_vk, 'Файлы ведомости:') }}
+    {% if can_vk %}{{ vk_upload(project, items|map(attribute=0)|list) }}{% endif %}</div>{% endif %}
+  <div class="tw scroll">
+  <table class="vkt">
+    <thead><tr><th>Чертёж</th><th>Кол.</th><th title="Ведомость · Заказ · Приёмка · Контроль · В бригаде">Путь</th><th>Сейчас</th>
+      {{ cf_head(cfields) }}<th></th></tr></thead>
+    <tbody>
+    {% for part, st in items %}
+    <tr id="vkp-{{ part.id }}">
+      <td><b>{{ part.drawing_no }}</b>{% if part.material %}<div class="mu sm">{{ part.material }}</div>{% endif %}
+        {% if part.vk_files %}<div>{{ vk_links(part.vk_files, can_vk) }}</div>{% endif %}
+        {{ history(part) }}</td>
+      <td>{{ part.qty_plan|qty }}</td>
+      <td>{{ track(part) }}</td>
+      <td><span class="chip {{ chips[st][0] }}">{{ chips[st][1] }}</span>
+        {{ progress(part) }}
+        {% if part.qty_to_receive > 0 and part.order %}{% set exp = part.expected %}
+          {% if screen == 'sup' and can_order %}
+          <form method="post" action="{{ url_for('main.part_expected', part_id=part.id) }}" class="exp-f">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}#vk-{{ project.id }}">
+            <label class="sm">ожидается <input type="date" name="expected" value="{{ exp }}" onchange="this.form.submit()" aria-label="Ожидаемая дата прихода {{ part.drawing_no }}"></label>
+            {% if not exp %}<span class="chip s-p">нет даты прихода</span>{% elif exp < (today|default('')) %}<span class="chip s-l">приход просрочен</span>{% endif %}
+          </form>
+          {% elif part.expected_text %}<div class="hint{{ ' late' if exp < (today|default('')) }}">ожидается {{ part.expected_text }}{{ ' — просрочено' if exp < (today|default('')) }}</div>{% endif %}
+        {% endif %}</td>
+      {{ cf_cells(cmodule, cfields, cvals, part.id) }}
+      <td class="act-c">
+      {% set nxt = request.full_path ~ '#vkp-' ~ part.id %}
+      {# снабжение: заказ (дата прихода обязательна); после брака ОТК — «Заказано повторно» #}
+      {% if can_order and screen in ('sup', 'coop') and part.sheet and not part.order %}
+        <form method="post" action="{{ url_for('main.order', project_id=part.project_id) }}" class="inl">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="part_ids" value="{{ part.id }}">
+          <input type="hidden" name="at" value="{{ now_value }}">
+          <input type="date" name="expected" class="exp-in" title="Ожидаемая дата прихода (можно указать позже)" aria-label="Дата прихода {{ part.label }}">
+          <input type="hidden" name="next" value="{{ nxt }}">
+          <button class="btn bsm">Заказано</button>
+        </form>
+      {% endif %}
+      {% if can_order and screen in ('sup', 'coop') and part.rejected %}
+        <form method="post" action="{{ url_for('main.part_reorder', part_id=part.id) }}" class="inl">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="date" name="expected" class="exp-in" title="Ожидаемая дата прихода замены (можно указать позже)" aria-label="Дата прихода замены {{ part.label }}">
+          <input type="hidden" name="next" value="{{ nxt }}">
+          <button class="btn bsm">Заказано повторно ({{ part.qty_reorder_need|qty }} шт)</button>
+        </form>
+      {% endif %}
+      {# склад: приёмка, можно частями #}
+      {% if screen == 'acc' and can_receive and not part.order %}
+        <button class="btn bsm" disabled title="Снабжение ещё не отметило «Заказано»">Принято</button>
+      {% elif screen == 'acc' and can_receive and part.dispatch is none %}
+        <button class="btn bsm" disabled title="Мастер ещё не отметил «Отправлено на ВК»">Принято</button>
+      {% elif screen in ('acc', 'coop') and can_receive and part.qty_to_receive > 0 %}
+        <form method="post" action="{{ url_for('main.receive', project_id=part.project_id) }}" class="inl">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="part_ids" value="{{ part.id }}">{# время приёмки — момент нажатия кнопки #}
+          <input type="hidden" name="next" value="{{ nxt }}">
+          <input type="number" name="qty_{{ part.id }}" value="{{ part.qty_to_receive|qty }}" min="0" max="{{ part.qty_to_receive|qty }}" step="any"
+                 class="exp-in" style="width:80px" title="Сколько принято сейчас (можно часть)" aria-label="Сколько принято {{ part.label }}">
+          <button class="btn bsm">Принято</button>
+        </form>
+      {% endif %}
+      {# ОТК: контроль, можно частями; «Не пройден» — акт ОТК обязателен #}
+      {% if screen == 'qc' and can_inspect and part.qty_wait_qc <= 0 and st != 'done' %}
+        <button class="btn bsm" disabled title="Сначала приёмка на складе">Контроль пройден</button>
+      {% elif screen in ('qc', 'coop') and can_inspect and part.qty_wait_qc > 0 %}
+        {% if screen == 'qc' and not receivers.get(part.id) %}<div class="mu sm" title="IT не назначил приёмщика для этой работы кооперации («Операции и отделы»)">приёмщик не назначен — принимает любой сотрудник ОТК</div>{% endif %}
+        <form method="post" action="{{ url_for('main.part_check', part_id=part.id) }}" class="qcf" enctype="multipart/form-data"
+              onsubmit="return this.verdict.value !== 'fail' || confirm('Деталь {{ part.label }}: брак ' + this.qty.value + ' шт. Снабжению уйдёт письмо — вернуть поставщику и заказать замену. Подтвердить?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="next" value="{{ nxt }}">
+          <input type="number" name="qty" value="{{ part.qty_wait_qc|qty }}" min="0" max="{{ part.qty_wait_qc|qty }}" step="any"
+                 style="width:80px" title="Сколько проверено сейчас (можно часть)" aria-label="Сколько проверено {{ part.label }}">
+          <select name="verdict" required aria-label="Результат контроля {{ part.label }}"
+                  onchange="var n = this.form.note, f = this.value === 'fail'; n.required = f;
+                            n.placeholder = f ? 'Акт ОТК (обязательно)' : '№ протокола';
+                            this.form.classList.toggle('is-fail', f); this.form.classList.toggle('is-pass', this.value === 'pass')">
+            <option value="">Контроль…</option>
+            <option value="pass">✓ Пройден</option>
+            <option value="fail">✕ Не пройден</option>
+          </select>
+          <textarea name="note" rows="1" maxlength="2000" placeholder="№ протокола" aria-label="Протокол или акт ОТК" title="№ протокола; при «Не пройден» — акт ОТК (обязательно)"></textarea>
+          <button class="btn bsm">Подтвердить</button>
+          <details class="vextra" open><summary class="sm">приёмка: проверено и протокол подрядчика</summary>
+            <div class="sm">{% for k, label in checklist %}<label class="chk"><input type="checkbox" name="checklist" value="{{ k }}" checked> {{ label }}</label>{% endfor %}</div>
+            <div class="sm"><input type="file" name="file" accept="application/pdf,.pdf" aria-label="Протокол подрядчика PDF" title="Протокол подрядчика (PDF): толщина, адгезия, цвет, сертификат цинкования и т.п.">
+              {% if coop_files.get(project.id) %}<select name="file_ids" multiple size="1" aria-label="Уже загруженный протокол" title="Тот же протокол — к нескольким деталям">
+                {% for qf in coop_files[project.id] %}<option value="{{ qf.id }}">{{ qf.original_name }}</option>{% endfor %}</select>{% endif %}
+              <label class="chk"><input type="checkbox" name="no_protocol" value="1"> принято без протокола</label></div>
+            <div class="sm"><label class="chk"><input type="checkbox" name="sample" value="1" onchange="this.parentNode.parentNode.querySelectorAll('.smp').forEach(function (i) { i.hidden = !this.checked; i.required = this.checked; }, this)"> выборочная проверка</label>
+              <input class="smp" type="number" name="sample_qty" min="0" step="any" placeholder="осмотрено, шт" hidden style="width:110px" aria-label="Сколько осмотрено">
+              <input class="smp" type="text" name="sample_reason" maxlength="500" placeholder="причина выборочной проверки" hidden aria-label="Причина выборочной проверки"></div>
+          </details>
+        </form>
+      {% endif %}
+      {% if part.rejected %}<div class="qc-res no">✕ Брак {{ part.qty_reorder_need|qty }} шт — к поставщику, замену не заказали · акт: {{ part.rejected.note }}
+        <span class="mu">{{ part.rejected.checked_by.display_name if part.rejected.checked_by else '' }}, {{ (part.rejected.checked_at|dt).split(' ')[0] }}</span></div>{% endif %}
+      {% if screen == 'coop' and is_tech and not part.order and not part.receipts %}
+        <form method="post" action="{{ url_for('main.part_delete', part_id=part.id) }}" class="inl"
+              onsubmit="return confirm('Убрать деталь {{ part.label }} из списка ВК (проверять не надо)? Маршрутка не меняется; вернуть можно на странице проекта.')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}#vk-{{ project.id }}">
+          <button class="lnk" title="Деталь не нужно проверять — убрать из цепочки ВК">убрать из ВК</button></form>
+      {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</details>
+{% else %}
+  <div class="tw"><div class="empty">{% if f == 'all' %}Деталей внешней кооперации нет.{% else %}На этом шаге деталей нет — выберите другой шаг цепочки.{% endif %}</div></div>
+{% endfor %}
+<div class="empty" id="o-none" hidden>Ничего не найдено.</div>
+<script>(function () {  /* после действия (#строка) — раскрыть её часть проекта */
+  var el = location.hash && document.getElementById(location.hash.slice(1));
+  var box = el && el.closest("details.ogroup-vk");
+  if (box) { box.open = true; el.scrollIntoView({block: "center"}); }
+})();</script>
+<script>
+/* поиск по части проекта и чертежу — без перезагрузки; найденные блоки раскрываются */
+(function () {
+  var q = document.querySelector(".ofind"), blocks = document.querySelectorAll(".ogroup-vk");
+  if (!q) return;
+  q.oninput = function () {
+    var s = q.value.trim().toLowerCase(), shown = 0;
+    blocks.forEach(function (b) { var ok = !s || b.dataset.s.indexOf(s) >= 0; b.hidden = !ok; if (ok && s) b.open = true; shown += ok; });
+    document.getElementById("o-none").hidden = shown > 0;
+  };
+})();
+</script>
+{% endblock %}

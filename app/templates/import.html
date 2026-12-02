@@ -1,0 +1,16 @@
+{% extends "layout.html" %}
+{# Загрузка файла проекта (сюда возвращает, если файл не прочитался) — как на «Загрузке проекта»: одно поле выбора. #}
+{% block title %}Загрузка файла · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% set back = ('Загрузка проекта TRL', url_for('main.start_order')) if current_user.role == 'techhead' else ('Загрузка проекта', url_for('main.projects')) %}
+<div class="crumb"><a href="{{ back[1] }}">{{ back[0] }}</a> › Загрузка файла</div>
+<div class="ord-head"><h1>Загрузка файла проекта</h1></div>
+<form method="post" enctype="multipart/form-data" class="dropzone">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label for="file"><b>📄 Выберите файл проекта</b>
+    <span class="mu">Excel «Маршрут по компонентам» / «Маршрут по операциям» / «Контроль производства» или PDF «Traceability List», до 10 МБ.
+      Сначала будет предпросмотр.</span></label>
+  <input type="file" id="file" name="file" accept=".xlsx,.pdf" required onchange="this.form.submit()">
+</form>
+{% endblock %}

@@ -1,0 +1,48 @@
+{% extends "layout.html" %}
+{# «Проекты в производстве» (руководитель проекта): только запущенные проекты, коротко; у каждого — «Команда»
+   (свёрнута): руководитель проекта может назначить себя. #}
+{% from "_cards.html" import mini, search_bar, search_script %}
+{% from "_team.html" import team_block with context %}
+{% block title %}Изделия в производстве · APL Production{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Изделия в производстве</h1><span class="mu">дроби заказов, запущенные в производство</span></div>
+{% if items %}
+{% set no_pm = namespace(n=0) %}{% for r in items %}{% for t in r.team if t.key == 'pm' and not t.people %}{% set no_pm.n = no_pm.n + 1 %}{% endfor %}{% endfor %}
+<div class="hr-tiles">
+  <div><b>{{ items|length }}</b><span>в производстве</span></div>
+  <div><b>{{ items|selectattr('mine')|list|length }}</b><span>мои проекты</span></div>
+  <div class="{{ 'alert' if no_pm.n }}"><b>{{ no_pm.n }}</b><span>без руководителя проекта</span></div>
+</div>
+{{ search_bar("Найти: номер, изделие, заказчик", [("all", "Все", items|length), ("mine", "Мои", items|selectattr('mine')|list|length),
+     ("nopm", "Без руководителя проекта", no_pm.n)]) }}
+{% for r in items %}{% set p = r.project %}
+{% set nopm = r.team|selectattr('key', 'equalto', 'pm')|rejectattr('people')|list %}
+<section class="ocard{{ ' st-late' if r.overdue }}" data-s="{{ (p.number ~ ' ' ~ (r.products|map(attribute='name')|join(' ')) ~ ' ' ~ (r.pr.partner if r.pr else ''))|lower }}"
+         data-mine="{{ 1 if r.mine else 0 }}" data-nopm="{{ 1 if nopm else 0 }}">
+  <div class="ocard-top">
+    <div class="ocard-name">
+      <a href="{{ url_for('main.project', project_id=p.id) }}"><b>{{ p.number }}</b></a>
+      <span class="oname">{% for x in r.products %}{{ x.name or x.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+      <span class="mu">{{ r.pr.partner if r.pr else '' }}</span>
+      {% if p.itp_link %}<a class="chip s-i" href="{{ url_for('itp.view', itp_id=p.itp_link.itp_id) }}">заказ {{ p.itp_link.itp.number }}</a>
+      {% else %}<a class="chip s-l" href="{{ url_for('main.project', project_id=p.id, _anchor='order') }}" title="Привязать к заказу — на странице изделия">заказ не привязан — привязать</a>{% endif %}
+      {% if r.deadline %}<span class="chip {{ 's-l' if r.overdue else 's-p' }}">срок {{ r.deadline.strftime('%d.%m.%Y') }}</span>{% endif %}
+      {% if r.mine %}<span class="chip s-d">моё изделие</span>{% endif %}
+    </div>
+    <div class="ocard-prog">
+      {{ mini('Заготовка', r.blank) }}{{ mini('Сборки', r.asm) }}{{ mini('Проверка ОТК', r.otk) }}
+    </div>
+  </div>
+  {{ team_block(r.team, p, 'tm-' ~ p.id, 'Команда', 'bfold tmini') }}
+</section>
+{% endfor %}
+{{ search_script() }}
+<script>(function () {  /* после «Назначить себя» (#tm-<проект>) — раскрыть «Команду» этого проекта */
+  var b = location.hash && document.getElementById(location.hash.slice(1));
+  if (b && b.tagName === "DETAILS") { b.open = true; b.scrollIntoView({block: "center"}); }
+})();</script>
+{% else %}
+<div class="tw"><div class="empty">Запущенных в производство проектов нет.</div></div>
+{% endif %}
+{% if waiting %}{% from "_waiting.html" import waiting_block %}{{ waiting_block(waiting, 'Ждут запуска в производство') }}{% endif %}
+{% endblock %}

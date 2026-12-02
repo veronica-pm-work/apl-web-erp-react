@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{% block title %}APL Production{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/apl.css') }}">
+</head>
+<body>
+{# Структура из каркаса (1): верхняя полоса, меню слева, рабочая область.
+   Переключателя «Войти как» нет — пользователь настоящий, из входа. #}
+<div class="top">
+  <button class="menu" id="menu" type="button">Меню</button>
+  <b>APL Production</b>
+  <span class="sp"></span>
+  {% if current_user.is_authenticated %}
+  {# кто вошёл — только здесь (карточка в меню слева убрана 22.11.2026, дублировала); подробности — в подсказке #}
+  {% set nm, pos, sgr = current_user.display_name, current_user.position, current_user.subgroup %}
+  <span class="who" title="{{ nm }}{% if pos %} · {{ pos }}{% endif %} · отдел: {{ current_user.role_label }}{% if sgr %} · подгруппа: {{ sgr.name }}{% endif %} · роль: {{ current_user.role_name }} · логин: {{ current_user.username }}">{% set dep = current_user.role_label or '' %}<b>{{ nm }}</b>{% if dep and dep.lower()[:6] not in nm.lower() %} · {{ dep }}{% endif %}</span>
+  <form method="post" action="{{ url_for('auth.logout') }}" class="inl">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="fl">Выйти</button>
+  </form>
+  {% else %}<a class="fl" href="{{ url_for('auth.login') }}">Войти</a>{% endif %}
+</div>
+<div class="app">
+  <nav class="side" id="side" aria-label="Разделы">
+    {% for sec, items in apl_menu or [] %}
+      {% if sec %}<div class="sh">{{ sec }}</div>{% endif %}
+      {% for m in items %}
+        {% if m.group_of %}
+        {# группа (Ведомости участков): участки — по одной компактной строке под линией; проекты участка — только
+           у открытого сейчас участка (у остальных — щелчок по участку покажет его проекты) #}
+        <details class="grp"{% if m.on %} open{% endif %}><summary class="it" title="{{ m.t }}"><span class="t">{{ m.t }}</span>{% if m.n %}<span class="n">{{ m.n }}</span>{% endif %}</summary>
+          <div class="grp-l">
+          {% for g in m.group_of %}<a class="it sub{% if g.on and not (g.kids|selectattr('on')|list) %} on{% endif %}{{ ' idle' if not g.n and not m.plain }}" href="{{ g.url }}" title="{{ g.t }}{% if m.plain %}{% elif g.n %}: несделанных работ {{ g.n }}{% else %}: работ нет{% endif %}"><span class="t">{{ g.t }}</span>{% if g.n %}<span class="n">{{ g.n }}</span>{% endif %}</a>
+            {% if g.on %}{% for k in g.kids %}<a class="it sub sub2{% if k.on %} on{% endif %}" href="{{ k.url }}"><span class="t">{{ k.t }}</span><span class="n">{{ k.n }}</span></a>{% endfor %}{% endif %}{% endfor %}
+          </div>
+        </details>
+        {% else %}
+        <a class="it{% if m.on and not (m.kids|selectattr('on')|list) %} on{% endif %}" href="{{ m.url }}"{% if m.on %} aria-current="page"{% endif %} title="{{ m.t }}"><span class="t">{{ m.t }}</span>{% if m.n %}<span class="n">{{ m.n }}</span>{% endif %}</a>
+        {% for k in m.kids %}<a class="it sub{% if k.on %} on{% endif %}" href="{{ k.url }}"><span class="t">{{ k.t }}</span><span class="n">{{ k.n }}</span></a>{% endfor %}
+        {% endif %}
+      {% endfor %}
+    {% endfor %}
+  </nav>
+  <main class="main">
+    {% block ctx %}
+    {% if export_projects is not none %}
+    {# Быстрый переход: выбрать часть проекта и открыть её; «Все незавершённые» — «Сводная по проектам» #}
+    <form class="ctx" method="get" action="{{ url_for('main.goto') }}">
+      <label for="exp-proj">Проект</label>
+      <select id="exp-proj" name="project">
+        <option value="">Все незавершённые</option>
+        {% for p in export_projects %}<option value="{{ p.id }}"{% if p.id == export_selected %} selected{% endif %}>{{ p.number }}</option>{% endfor %}
+      </select>
+      <button class="btn" title="Открыть выбранную часть проекта (или «Сводную по проектам»)">Открыть</button>
+    </form>
+    {% endif %}
+    {% endblock %}
+    <div class="pg">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}<div class="flash {{ category }}" role="status">{{ message }}</div>{% endfor %}
+      {% endwith %}
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</div>
+<script>
+document.getElementById("menu").onclick = function () { document.getElementById("side").classList.toggle("open"); };
+</script>
+</body>
+</html>

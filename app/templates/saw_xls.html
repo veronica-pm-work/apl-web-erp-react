@@ -1,0 +1,46 @@
+{% extends "layout.html" %}
+{# «Ведомость пилы (Excel)» (27.11.2026, app/saw_xls.py): предпросмотр — какие строки запишут плавку в ведомость пилы,
+   какие нет и почему. Пишутся только строки, где человек заполнил «Проверено». Запись — кнопкой. #}
+{% block title %}Ведомость пилы (Excel) · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{{ url_for('blk.station_page', sid='saw') }}">Пила</a> › Ведомость пилы (Excel)</div>
+<div class="ord-head"><h1>Плавки из ведомости пилы</h1>
+  <span class="mu">{{ name }} · проверьте и нажмите «Записать» — без этого ничего не меняется</span></div>
+
+{% if error %}<section class="ocard st-late"><div class="ocard-top"><div class="ocard-name"><b>{{ error }}</b></div></div></section>{% endif %}
+{% set good = rows|selectattr('ok')|list %}{% set bad = rows|rejectattr('ok')|list %}
+<div class="stat-pills">
+  <span class="sp-i"><b>{{ n_src }}</b> строк в Excel</span>
+  <span class="sp-i"><b>{{ n_ok }}</b> будет записано</span>
+  <span class="sp-i"><b>{{ good|length - n_ok }}</b> уже есть</span>
+  <span class="sp-i"><b>{{ bad|length }}</b> не записывается</span>
+</div>
+
+{% if good %}
+<h2>Совпало — запишется в «Номер плавки» (пила)</h2>
+<div class="tw"><table class="lz sheet">
+  <thead><tr><th>Строка</th><th>№ заказа</th><th>Nr ком.</th><th>Позиция</th><th>Плавка</th><th>Сейчас в ячейке</th><th>Проверил</th><th>Действие</th></tr></thead>
+  <tbody>{% for r in good %}<tr>
+    <td class="mu">{{ r.n }}</td><td>{{ r.proj }}</td><td><b>{{ r.nr }}</b></td><td>{{ r.code }}</td><td><b>{{ r.heat }}</b></td>
+    <td class="mu">{{ r.current or '—' }}</td><td class="sm">{{ r.checked }}</td>
+    <td>{% if r.action == 'уже есть' %}<span class="chip">уже есть</span>{% elif r.action == 'добавить' %}<span class="chip s-p">добавить через «; »</span>{% else %}<span class="chip s-d">записать</span>{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+
+{% if bad %}
+<h2>Не записывается</h2>
+<div class="tw"><table class="lz sheet">
+  <thead><tr><th>Строка</th><th>№ заказа</th><th>№ позиции</th><th>Плавка</th><th>Почему</th></tr></thead>
+  <tbody>{% for r in bad %}<tr>
+    <td class="mu">{{ r.n }}</td><td>{{ r.proj }}</td><td>{{ r.nr or r.pos }}</td><td>{{ r.heat }}</td><td class="sm">{{ r.why }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+
+<p>
+  {% if n_ok %}<form method="post" action="{{ url_for('blk.saw_xls_apply', token=token) }}" class="inl">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn">Записать плавки ({{ n_ok }})</button></form>{% endif %}
+  <a class="btn sec" href="{{ url_for('blk.station_page', sid='saw') }}">{{ 'Отмена' if n_ok else 'Назад к ведомости' }}</a>
+</p>
+{% endblock %}

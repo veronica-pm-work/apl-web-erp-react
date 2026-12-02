@@ -1,0 +1,71 @@
+{% extends "layout.html" %}
+{# «NDT — контроль швов»: карточки частей проектов (как «Сводная» / «Заказы в работе») и просмотр загруженного:
+   швы сгруппированы по чертежу сборки, у группы — есть ли в маршруте нужные работы контроля. Пояснения — в руководстве. #}
+{% from "_cards.html" import mini, search_bar, search_script %}
+{% from "_ndt_macros.html" import upload_btn, skip_btn %}
+{% block title %}NDT{% if project %} · {{ project.number }}{% endif %} · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% if not project %}
+{# ---------------- список частей проектов ---------------- #}
+<div class="ord-head">
+  <h1>NDT — контроль швов</h1>
+  <div class="seg small">
+    <a class="fl{{ ' on' if not show_done }}" href="{{ url_for('ndt.index') }}">В работе</a>
+    <a class="fl{{ ' on' if show_done }}" href="{{ url_for('ndt.index', done=1) }}">И завершённые</a>
+  </div>
+</div>
+{% if rows %}
+{% set n_has = rows|selectattr('ndt')|list|length %}{% set n_bad = rows|selectattr('problems')|list|length %}
+{% set n_skip = rows|selectattr('skip')|list|length %}{% set n_wait = rows|length - n_has - n_skip %}
+<div class="stat-pills">
+  <span class="sp-i"><b>{{ rows|length }}</b> частей проектов</span>
+  <span class="sp-i"><b>{{ n_has }}</b> NDT загружен</span>
+  <span class="sp-i{{ ' hot' if n_wait }}"><b>{{ n_wait }}</b> ждут NDT</span>
+  {% if n_skip %}<span class="sp-i"><b>{{ n_skip }}</b> NDT не нужен</span>{% endif %}
+  <span class="sp-i{{ ' hot' if n_bad }}"><b>{{ n_bad }}</b> нет контроля в маршруте</span>
+</div>
+{{ search_bar("Найти: номер проекта или изделие", [("all", "Все", rows|length), ("no", "Ждут NDT", n_wait),
+     ("bad", "Есть расхождения", n_bad)]) }}
+{% for r in rows %}{% set p = r.project %}
+<section class="ocard{{ ' st-act' if r.problems }}" id="p-{{ p.id }}"
+         data-s="{{ (p.number ~ ' ' ~ (p.products|map(attribute='name')|map('default', '')|join(' ')))|lower }}"
+         data-no="{{ 0 if r.ndt or r.skip else 1 }}" data-bad="{{ 1 if r.problems else 0 }}">
+  <div class="ocard-top">
+    <div class="ocard-name">
+      {% if r.ndt %}<a href="{{ url_for('ndt.view', project_id=p.id) }}"><b>{{ p.number }}</b></a>{% else %}<b>{{ p.number }}</b>{% endif %}
+      <span class="oname">{% for pr in p.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+      {% if r.skip %}<span class="chip" title="Отметил {{ r.skip.by.display_name if r.skip.by else '' }}, {{ (r.skip.at|dt).split(' ')[0] }}">NDT не нужен</span>
+      {% elif not r.ndt %}<span class="chip s-w">NDT не загружен</span>
+      {% elif r.problems %}<span class="chip s-l" title="Швам нужен контроль, которого нет в маршруте технолога">нет контроля в маршруте: {{ r.problems }}</span>
+      {% else %}<span class="chip s-d">✓ маршрут совпадает</span>{% endif %}
+    </div>
+    <div class="ndt-act">
+      {% if r.ndt %}<a class="btn sec bsm" href="{{ url_for('ndt.view', project_id=p.id) }}">Открыть</a>{% endif %}
+      {% if not r.ndt %}{# «NDT не нужен» — и руководитель проекта (25.11.2026) #}
+        {% if r.skip %}{% if may_skip(p) %}{{ skip_btn(p, true) }}{% endif %}
+        {% else %}{% if can_upload %}{{ upload_btn(p, false) }}{% endif %}{% if may_skip(p) %}{{ skip_btn(p, false) }}{% endif %}{% endif %}
+      {% endif %}
+    </div>
+  </div>
+  {% if r.ndt %}
+  <div class="ocard-body">
+    {{ mini('Контроль в маршруте', [r.ok, r.checks], 'Проверки PT/MT, RT/UT, для которых в маршруте сборки есть работа контроля') }}
+    <span class="mu">швов {{ r.ndt.welds|length }} · чертежей {{ r.drawings }} · {{ r.ndt.uploaded_by.display_name if r.ndt.uploaded_by else '' }}, {{ (r.ndt.uploaded_at|dt).split(' ')[0] }}</span>
+  </div>{% endif %}
+</section>
+{% endfor %}
+{{ search_script() }}
+{% else %}
+<div class="tw"><div class="empty">Частей проектов в работе нет.</div></div>
+{% endif %}
+
+{% else %}
+{# ---------------- NDT части проекта ---------------- #}
+<div class="crumb"><a href="{{ url_for('ndt.index') }}">NDT — контроль швов</a> › {{ project.number }}</div>
+<div class="ord-head">
+  <h1>NDT · {{ project.number }} <span class="mu" style="font-size:14px;font-weight:400">{% for pr in project.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</span></h1>
+</div>
+{% include "_ndt_project.html" %}
+{% endif %}
+{% endblock %}

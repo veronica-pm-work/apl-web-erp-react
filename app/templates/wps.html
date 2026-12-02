@@ -1,0 +1,149 @@
+{% extends "layout.html" %}
+{# «Журнал WPS» (образец «List of used WPS's», 24.11.2026): карточки частей проектов из ITP (как NDT) и журнал части
+   проекта — шапка (по умолчанию из программы), строки швов (в программе или из Excel .xls/.xlsx), выгрузка по образцу.
+   Янтарная полоса — заготовка запущена и бригада назначена, а журнал не отмечен «готов» (бригада не видит сборки). #}
+{% block title %}Журнал WPS{% if project %} · {{ project.number }}{% endif %} · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% macro ready_btn(p, itp) -%}
+  <form method="post" action="{{ url_for('itp.wps_ready', itp_id=itp.id, project_id=p.id) }}" class="inl">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+    {% if p.wps_ready %}<input type="hidden" name="undo" value="1"><button class="lc-undo" onclick="return confirm('Снять «Журнал WPS готов»? Бригада перестанет видеть сборки.')">снять «готов»</button>
+    {% else %}<button class="btn bsm">Журнал WPS готов</button>{% endif %}</form>
+{%- endmacro %}
+
+{% if not project %}
+<div class="ord-head"><h1>Журнал WPS</h1><span class="mu">один журнал на изделие — «List of used WPS's» по швам NDT</span>
+  <div class="seg small"><a class="fl{{ ' on' if not show_done }}" href="{{ url_for('wps.index') }}">В работе</a>
+    <a class="fl{{ ' on' if show_done }}" href="{{ url_for('wps.index', done=1) }}">И завершённые ({{ n_done }})</a></div></div>
+{% set n_ready = rows|selectattr('ready')|list|length %}{% set n_need = rows|selectattr('need')|list|length %}
+<div class="stat-pills">
+  <span class="sp-i"><b>{{ rows|length }}</b> маршрутных карт</span>
+  <span class="sp-i"><b>{{ n_ready }}</b> журнал WPS готов</span>
+  <span class="sp-i{{ ' hot' if n_need }}"><b>{{ n_need }}</b> бригада ждёт WPS</span>
+</div>
+{% for r in rows %}{% set p = r.p %}
+<section class="ocard{{ ' st-act' if r.need }}" id="p-{{ p.id }}">
+  <div class="ocard-top">
+    <div class="ocard-name">
+      <a href="{{ url_for('wps.view', project_id=p.id) }}"><b>{{ p.number }}</b></a>
+      <span class="oname">{% for pr in p.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+      <a class="mu" href="{{ url_for('itp.view', itp_id=r.itp.id, tab='routes') }}">заказ {{ r.itp.number }}</a>
+      {% if r.ready %}<span class="chip s-d">✓ журнал WPS готов</span>
+      {% elif r.need %}<span class="chip s-p">заготовка запущена, бригада ждёт WPS</span>
+      {% elif r.has %}<span class="chip s-i">заполняется, не отмечен «готов»</span>
+      {% else %}<span class="chip s-w">журнал WPS пуст</span>{% endif %}
+      {% if r.welds %}<span class="mu sm">швов: {{ r.welds }}</span>{% endif %}
+    </div>
+    <div class="ndt-act">
+      <a class="btn{{ ' sec' if r.has }} bsm" href="{{ url_for('wps.view', project_id=p.id) }}">{{ 'Открыть' if r.has or not can_upload else 'Заполнить журнал' }}</a>
+      {% if r.can_ready and r.has %}{{ ready_btn(p, r.itp) }}{% endif %}
+    </div>
+  </div>
+</section>
+{% else %}
+<div class="tw"><div class="empty">Маршрутных карт, привязанных к заказам, пока нет.</div></div>
+{% endfor %}
+
+{% else %}
+<div class="crumb"><a href="{{ url_for('wps.index') }}">Журнал WPS</a> › {{ project.number }}</div>
+<div class="ord-head">
+  <h1>Журнал WPS · {{ project.number }}</h1><span class="mu">{% if itp %}заказ {{ itp.number }}{% endif %}</span>
+  <div class="ndt-act">
+    <a class="btn sec bsm" href="{{ url_for('wps.export', project_id=project.id) }}" title="Новый файл Excel по образцу «List of used WPS's»{{ '; пока строк нет — пустой шаблон для заполнения' if not welds }}">⬇ Excel по образцу</a>
+    {% if can_ready and has and itp %}{{ ready_btn(project, itp) }}{% endif %}
+  </div>
+</div>
+<p class="mu sm">NDT изделия: {% if project.ndt_files %}<a href="{{ url_for('ndt.view', project_id=project.id) }}">загружен — {{ project.ndt_files[0].welds|length }} швов</a>{% elif project.ndt_skip %}NDT не нужен{% else %}<span class="chip s-p">NDT не загружен</span>{% endif %} — журнал WPS составляется по швам NDT.</p>
+{% if project.wps_ready %}<p class="mu sm"><span class="chip s-d">✓ журнал WPS готов</span> {{ project.wps_ready.by.display_name if project.wps_ready.by else '' }}, {{ project.wps_ready.at|dt }} — бригада видит сборки.</p>
+{% else %}<p class="mu sm"><span class="chip s-w">не отмечен «Журнал WPS готов»</span> — бригада не видит сборки этой части проекта.</p>{% endif %}
+
+{# ---- шапка ---- #}
+<details class="box bfold wide" open><summary><b>Шапка журнала</b><span class="mu">пустое поле — из программы</span></summary>
+{% if can_upload %}
+<form method="post" action="{{ url_for('wps.save_head', project_id=project.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <table class="lz adm-mail"><tbody>
+  {% for k in head_fields %}<tr><th><label for="h-{{ k }}">{{ head_titles[k] }}</label></th>
+    <td><input type="text" id="h-{{ k }}" name="{{ k }}" maxlength="200" value="{{ head[k] }}" placeholder="{{ defaults[k] or '' }}"></td></tr>{% endfor %}
+  </tbody></table>
+  <p><button class="btn bsm">Сохранить шапку</button></p>
+</form>
+{% else %}
+<table class="lz adm-mail"><tbody>{% for k in head_fields %}<tr><th>{{ head_titles[k] }}</th><td>{{ head[k] or '—' }}</td></tr>{% endfor %}</tbody></table>
+{% endif %}
+</details>
+
+{# ---- швы ---- #}
+<h2 id="welds">Швы <span class="mu sm">{{ welds|length }}</span></h2>
+{% if can_upload and last_change %}{# откат на шаг назад: последнее изменение журнала (можно повторять) #}
+<form method="post" action="{{ url_for('wps.undo', project_id=project.id) }}" class="inl"
+      onsubmit="return confirm('Отменить последнее изменение журнала WPS ({{ last_change.what }})?')">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="btn sec bsm">↶ Отменить последнее изменение</button>
+  <span class="mu sm">{{ last_change.what }} — {{ last_change.by.display_name if last_change.by else '' }}, {{ last_change.at|dt }}</span></form>
+{% endif %}
+{% if can_upload %}
+<form method="post" action="{{ url_for('wps.save_rows', project_id=project.id) }}" id="wf">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="tw scroll"><table class="lz sheet mk">
+    <thead><tr>{% for k in weld_fields %}<th title="{{ sample_titles[k] }}">{{ weld_titles[k] }}</th>{% endfor %}<th>Удалить</th></tr></thead>
+    <tbody id="wrows">
+    {% for w in welds %}<tr><td hidden><input type="hidden" name="id" value="{{ w.id }}"></td>
+      {% for k in weld_fields %}<td class="ed"><input class="e" type="text" name="{{ k }}" maxlength="200" value="{{ w[k] }}" aria-label="{{ weld_titles[k] }}, строка {{ loop.index }}"></td>{% endfor %}
+      <td><input type="checkbox" name="drop" value="{{ w.id }}" aria-label="Удалить строку"></td></tr>{% endfor %}
+    {% for _ in range(5 if welds else 10) %}<tr class="new"><td hidden><input type="hidden" name="id" value="new"></td>
+      {% for k in weld_fields %}<td class="ed"><input class="e" type="text" name="{{ k }}" maxlength="200" aria-label="{{ weld_titles[k] }}, новая строка"></td>{% endfor %}
+      <td></td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  <p><button class="btn">Сохранить журнал</button>
+     <button type="button" class="btn sec bsm" id="more">+ ещё 5 строк</button>
+     <span class="mu sm">пустые новые строки не сохраняются; отмеченные «Удалить» — удаляются</span></p>
+</form>
+<script>
+document.getElementById("more").onclick = function () {
+  var body = document.getElementById("wrows"), tpl = body.querySelector("tr.new");
+  for (var i = 0; i < 5; i++) {
+    var tr = tpl.cloneNode(true);
+    tr.querySelectorAll("input.e").forEach(function (x) { x.value = ""; });
+    body.appendChild(tr);
+  }
+};
+</script>
+
+<details class="box bfold wide"><summary><b>Загрузить из Excel</b><span class="mu">по образцу «List of used WPS's», .xls или .xlsx</span></summary>
+  <form method="post" action="{{ url_for('wps.upload', project_id=project.id) }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <p><input type="file" name="file" accept=".xls,.xlsx" required aria-label="Файл журнала WPS"></p>
+    <p><label><input type="radio" name="mode" value="append" checked> добавить строки к журналу</label>
+       <label><input type="radio" name="mode" value="replace"> заменить все строки журнала</label></p>
+    <p class="mu sm">Шапка из файла (Serial #, Order number, DWG, Designer…) заменяет поля, заполненные в файле. Колонки ищутся по
+      заголовкам: weld number, WPS №, Material thickness, Outside diameter, Welder stamp, Heat number, Date of welding,
+      VT / Additional Information. Пустой шаблон — «⬇ Excel по образцу».</p>
+    <button class="btn bsm" onclick="return this.form.mode.value !== 'replace' || confirm('Заменить все строки журнала строками из файла?')">⬆ Загрузить</button>
+  </form>
+</details>
+{% else %}
+{% if welds %}
+<div class="tw scroll"><table class="lz sheet">
+  <thead><tr>{% for k in weld_fields %}<th title="{{ sample_titles[k] }}">{{ weld_titles[k] }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for w in welds %}<tr>{% for k in weld_fields %}<td>{{ w[k] }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table></div>
+{% else %}<div class="tw"><div class="empty">Строк в журнале пока нет.</div></div>{% endif %}
+{% endif %}
+
+{% if old %}
+<details class="box bfold wide" style="margin-top:12px"><summary><b>Ранее загруженный файл (не по образцу)</b><span class="mu">{{ f.original_name }}</span></summary>
+  <div class="tw scroll"><table class="lz sheet">
+    <thead><tr>{% for c in old.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in old.rows %}<tr>{% for v in row %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+</details>{% endif %}
+{% if project.wps_files %}
+<details class="box bfold wide" style="margin-top:12px"><summary><b>Загруженные файлы</b><span class="mu">{{ project.wps_files|length }}</span></summary>
+  {% for x in project.wps_files %}<div class="mu">{{ x.original_name }} — {{ x.uploaded_by.display_name if x.uploaded_by else '' }}, {{ x.uploaded_at|dt }}
+    · <a href="{{ url_for('wps.download', file_id=x.id) }}">скачать</a></div>{% endfor %}
+</details>{% endif %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,69 @@
+"""Плавки (24.11.2026): «Плавки: N из M заполнено» на странице проекта, список позиций без плавки, кнопка «Выгрузить
+маршрутку с плавками» только когда заполнены все, одно письмо технологу изделия и руководителю проекта."""
+import io
+
+from openpyxl import load_workbook
+
+from app.extensions import db
+from app.heats import heat_status
+from app.models import ROLE_BLANK, ROLE_PM, Component, ComponentOperation, OpRecord, ProjectMember, User, UserContact
+from tests.conftest import login
+from tests.test_blanks import make_project, op_of
+from tests.test_laser import add_user
+
+
+def test_heats_status_export_and_one_mail(app, sent):
+    p = make_project()
+    # сборка и покупная — плавка не нужна
+    pr = p.products[0]
+    asm = Component(nr="1", code="ASM-1", name="Сборка", row_order=1)
+    asm.ops.append(ComponentOperation(code="СБО", code_raw="СБО", seq=1))
+    buy = Component(nr="2", code="BOLT", name="Болт", row_order=2)
+    buy.ops.append(ComponentOperation(code="ПК", code_raw="ПК", seq=1))
+    pr.components += [asm, buy]
+    tech = User.query.filter_by(username="tech").one()
+    pm = add_user("pm", ROLE_PM)
+    db.session.add(ProjectMember(project=p, role_key="pm", user=pm))
+    db.session.add_all([UserContact(user_id=tech.id, email="tech.me@apl.ee"), UserContact(user_id=pm.id, email="pm.me@apl.ee")])
+    db.session.commit()
+    p.files  # noqa: B018 — технолог изделия = загрузивший; в тесте его нет — добавим как команду
+    db.session.add(ProjectMember(project=p, role_key="tech", user=tech))
+    db.session.commit()
+
+    st = heat_status(p)
+    assert (st["filled"], st["total"]) == (0, 3) and not st["complete"]
+    t = login(app, "tech")
+    page = t.get(f"/projects/{p.id}").data.decode()
+    assert "Плавки: 0 из 3 заполнено" in page and "703793619 поз.2" in page and "ASM-1" not in page.split("heatsb")[1][:4000]
+    assert "disabled" in page.split("heatsb")[1].split("</summary>")[0]
+    assert t.get(f"/projects/{p.id}/route-heats").status_code == 302          # не всё заполнено — выгрузки нет
+
+    # две плавки внесены, третья — через ведомость трубного лазера (рабочий участка)
+    for nr, code, heat in (("111", "ЛР", "H-1"), ("85", "П", "H-2")):
+        db.session.add(OpRecord(op=op_of(nr, code), heat_no=heat))
+    db.session.commit()
+    assert not any("плавок" in s for _, s, _ in sent)
+    from tests.test_blanks import add_worker
+
+    add_worker("tube", "tube")
+    add_user("master", ROLE_BLANK)
+    login(app, "master").post(f"/blanks/launch/{p.id}")
+    login(app, "tube").post(f"/blanks/tube/{op_of('10', 'ТЛ').id}/heat", data={"heat": "H-3"})
+    mails = [m for m in sent if "плавок" in m[1]]
+    assert len(mails) == 1 and "tech.me@apl.ee" in mails[0][0] and "pm.me@apl.ee" in mails[0][0]
+    # повторное сохранение — второго письма нет
+    login(app, "tube").post(f"/blanks/tube/{op_of('10', 'ТЛ').id}/heat", data={"heat": "H-3"})
+    assert len([m for m in sent if "плавок" in m[1]]) == 1
+
+    page = t.get(f"/projects/{p.id}").data.decode()
+    assert "Плавки: 3 из 3 заполнено" in page and "все заполнены" in page
+    r = t.get(f"/projects/{p.id}/route-heats")
+    assert r.status_code == 200
+    ws = load_workbook(io.BytesIO(r.data)).active
+    rows = [[c.value for c in row] for row in ws.iter_rows()]
+    head = next(r_ for r_ in rows if r_ and r_[0] == "Nr")
+    col = head.index("Номер плавки")
+    by_code = {r_[2]: r_[col] for r_ in rows if r_ and r_[2]}
+    assert by_code["703793619 поз.2"] == "H-1" and by_code["703862983 поз.7"] == "H-3" and not by_code.get("ASM-1")
+    # мастеру выгрузка не положена (нет Excel / не технолог / не РП)
+    assert login(app, "master").get(f"/projects/{p.id}/route-heats").status_code in (403, 302)

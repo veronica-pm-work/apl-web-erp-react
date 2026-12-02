@@ -1,0 +1,43 @@
+{% extends "layout.html" %}
+{# «Плановые даты» — вид руководителя производства (простой): карточки частей проектов и один вопрос
+   «К какой дате производство сделает?» — дата и комментарий → «Сохранить». Сначала — где ждут его оценку.
+   По оценке руководитель проекта и маркетинг ставят согласованные даты. Пояснения — docs/11_manual («Плановые даты»). #}
+{% block title %}Сроки производства · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Сроки производства</h1><span class="mu">ваша оценка: к какой дате производство сделает заказ</span></div>
+
+<div class="stat-pills">
+  <a class="sp-i{{ ' on' if f == 'need' }}{{ ' hot' if n_need }}" href="{{ url_for('plan.index', f='need') }}"><b>{{ n_need }}</b> ждут вашей оценки</a>
+  <a class="sp-i{{ ' on' if f == 'all' }}" href="{{ url_for('plan.index', f='all') }}"><b>{{ all_rows|length }}</b> все в работе</a>
+</div>
+
+{% for r in rows %}{% set p = r.p %}
+<section class="pll-card{{ ' need st-act' if r.need_lead }}" id="p-{{ p.id }}">
+  <header class="pll-h">
+    <div><a href="{{ url_for('main.project', project_id=p.id) }}" class="pll-n">{{ p.number }}</a>
+      <span class="pll-t">{{ r.pr.name or r.pr.code }}</span>
+      <span class="mu">{{ r.pr.partner }}</span></div>
+    {% if r.need_lead %}<span class="chip s-p">нужна ваша оценка</span>{% else %}<span class="chip s-d">оценка дана</span>{% endif %}
+  </header>
+  <div class="pll-facts">
+    <span><i>Сейчас</i><b>{{ r.stage }}</b></span>
+    <span><i>Отгрузка по файлу</i><b>{{ r.pr.ship_date or '—' }}</b></span>
+    <span><i>Отгрузка по плану РП</i><b>{{ r.plan_ship.plan_date.strftime('%d.%m.%Y') if r.plan_ship else 'не задана' }}</b></span>
+    {% if r.pm %}<span><i>Руководитель проекта</i><b>{{ r.pm|join(', ') }}</b></span>{% endif %}
+  </div>
+  <form method="post" action="{{ url_for('plan.save_lead', project_id=p.id) }}" class="pll-f">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="f" value="{{ f }}">
+    <label class="pll-q"><span class="pll-lb">К какой дате производство сделает этот заказ?</span>
+      <input type="date" name="lead" value="{{ r.lead.plan_date.isoformat() if r.lead else '' }}" aria-label="{{ p.number }}: дата готовности"></label>
+    <label class="pll-c"><span class="pll-lb">Комментарий <span class="mu">— необязательно: загрузка, что мешает</span></span>
+      <textarea name="note" rows="1" maxlength="1000" placeholder="например: лазер загружен до 05.12">{{ r.lead_note.text if r.lead_note else '' }}</textarea></label>
+    <button class="btn">Сохранить</button>
+  </form>
+</section>
+{% else %}
+<div class="tw"><div class="empty">{{ 'Все оценки даны — спасибо.' if f == 'need' else 'Нет частей проектов в работе.' }}</div></div>
+{% endfor %}
+<details class="help-d"><summary>Кто видит вашу оценку и когда приходит напоминание</summary><p class="mu sm">Ваша оценка видна руководителю проекта и маркетингу — по ней они ставят согласованные плановые даты. Если оценки нет,
+  раз в неделю приходит напоминание на почту.</p></details>
+{% endblock %}

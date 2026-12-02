@@ -1,0 +1,86 @@
+{% extends "layout.html" %}
+{# «Рассылка» (IT, раздел «Система»), как «Права доступа»: слева — все письма программы (модуль, сколько отправлено,
+   ✎ — шаблон изменён), справа — выбранное письмо: когда уходит, кому (адрес из «Почты уведомлений»), подстановки,
+   шаблон темы и текста (правка, «Вернуть стандартный»), пример с подставленными данными, последние отправленные.
+   Без выбора — общая таблица «какое письмо — модуль — кому». Пояснения — docs/11_manual, раздел 9.1. #}
+{% block title %}Рассылка · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Рассылка</h1><span class="mu">какие письма отправляет программа, кому и с каким текстом</span>
+  <a class="lc-undo" href="{{ url_for('admin.mail') }}" style="margin-left:auto">адреса получателей → «Почта уведомлений»</a></div>
+
+<div class="rg">
+  <nav class="rg-depts" aria-label="Письма">
+    <a class="rg-d{{ ' on' if not lid }}" href="{{ url_for('admin.mailing') }}"><b>Все письма</b><span class="mu sm">{{ letters|length }} видов · кому, модуль</span></a>
+    {% for k, x in letters.items() %}{% set st = stats.get(k) %}
+      <a class="rg-d{{ ' on' if k == lid }}" href="{{ url_for('admin.mailing_letter', lid=k) }}">
+        <b>{{ x.title }}{% if custom[k] %} <span class="xc" title="Шаблон изменён IT">✎</span>{% endif %}</b>
+        <span class="mu sm">{{ x.module }}{% if st %} · отправлено {{ st.sent }}{% if st.error %}, не ушло {{ st.error }}{% endif %}{% endif %}</span>
+      </a>
+    {% endfor %}
+  </nav>
+
+  <section class="rg-main">
+  {% if not lid %}
+    <div class="tw">
+    <table class="lz sheet">
+      <thead><tr><th>Письмо</th><th>Модуль</th><th>Когда уходит</th><th>Кому</th><th class="c">Отправлено</th></tr></thead>
+      <tbody>{% for k, x in letters.items() %}{% set st = stats.get(k) %}
+        <tr><td><a href="{{ url_for('admin.mailing_letter', lid=k) }}"><b>{{ x.title }}</b></a>{% if custom[k] %} <span class="chip s-p">шаблон изменён</span>{% endif %}</td>
+          <td class="mu">{{ x.module }}</td><td class="sm">{{ x.when }}</td>
+          <td class="sm">{% for r in x.to %}<div>{{ rcpt[r].label if r in rcpt else r }}: {% if rcpt.get(r, {}).get('addr') %}{{ rcpt[r].addr }}{% else %}<span class="chip s-l">адрес не задан</span>{% endif %}</div>{% endfor %}</td>
+          <td class="c">{{ st.sent if st else 0 }}{% if st and st.error %} <span class="mu sm">/ не ушло {{ st.error }}</span>{% endif %}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    </div>
+    <details class="help-d"><summary>Когда письма действительно уходят</summary><p class="mu sm">Письма уходят, когда задан пароль почтового ящика (SMTP_PASSWORD в .env); до этого они записываются в журнал
+      с ошибкой и их можно отправить повторно. «Не ушло» — письма с ошибкой отправки.</p></details>
+  {% else %}
+    <div class="rg-head">
+      <h2>{{ L.title }}</h2>
+      <div class="sheet-hdr" style="margin:0 0 8px">
+        <span><i>Модуль</i> {{ L.module }}</span>
+        <span><i>Шаблон</i> {{ 'стандартный' if is_default else 'изменён IT' }}</span>
+      </div>
+      <p class="sm"><b>Когда уходит:</b> {{ L.when }}</p>
+      <p class="sm"><b>Кому:</b> {% for r in L.to %}{{ rcpt[r].label if r in rcpt else r }} — {% if rcpt.get(r, {}).get('addr') %}{{ rcpt[r].addr }}{% else %}<span class="chip s-l">адрес не задан</span>{% endif %}{{ '; ' if not loop.last }}{% endfor %}
+        <a class="lc-undo" href="{{ url_for('admin.mail') }}">изменить адреса →</a></p>
+    </div>
+
+    <form method="post" class="box wide ml-f">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="ml-l">Тема<input type="text" name="subject" value="{{ subject }}" maxlength="300" required></label>
+      <label class="ml-l">Текст письма<textarea name="body" rows="14" required>{{ body }}</textarea></label>
+      <div class="ml-vars"><span class="mu sm">Подстановки — вставляются в фигурных скобках:</span>
+        {% for v, d in L.vars.items() %}<code class="ml-v" title="{{ d }}" data-v="{{ '{' ~ v ~ '}' }}">{{ '{' ~ v ~ '}' }}</code> <span class="mu sm">{{ d }}</span>{{ ' · ' if not loop.last }}{% endfor %}</div>
+      <div class="adm-form-act"><button class="btn bsm">Сохранить шаблон</button>
+        {% if not is_default %}<button class="btn sec bsm" name="reset" value="1" formnovalidate onclick="return confirm('Вернуть стандартный текст письма?')">Вернуть стандартный</button>{% endif %}
+        <span class="mu sm">щелчок по подстановке — вставить в текст</span></div>
+    </form>
+
+    <details class="box bfold wide" open>
+      <summary><b>Пример письма</b><span class="mu">с подставленными примерными данными</span></summary>
+      <div class="ml-prev"><div><b>Тема:</b> {{ prev_subject }}</div><pre>{{ prev_body }}</pre></div>
+    </details>
+
+    <details class="box bfold wide">
+      <summary><b>Последние отправленные</b><span class="mu">{{ recent|length }} из журнала писем</span></summary>
+      {% if recent %}<table class="lz sheet" style="margin:4px 12px 12px;width:calc(100% - 24px)">
+        <thead><tr><th>Когда</th><th>Проект</th><th>Кому</th><th>Тема</th><th>Статус</th></tr></thead>
+        <tbody>{% for n in recent %}<tr><td class="nowrap">{{ n.created_at|dt }}</td><td>{{ n.project.number }}</td><td class="sm">{{ n.to_addr }}</td>
+          <td class="sm">{{ n.subject }}</td><td>{% if n.status == 'sent' %}<span class="chip s-d">отправлено</span>{% else %}<span class="chip s-l" title="{{ n.error }}">не ушло</span>{% endif %}</td></tr>{% endfor %}</tbody>
+      </table>{% else %}<div class="mu sm" style="padding:4px 12px 12px">Таких писем ещё не было.</div>{% endif %}
+    </details>
+  {% endif %}
+  </section>
+</div>
+<script>
+(function () {  /* щелчок по подстановке — вставить в текст письма в место курсора */
+  var ta = document.querySelector(".ml-f textarea"); if (!ta) return;
+  document.querySelectorAll(".ml-v").forEach(function (c) { c.addEventListener("click", function () {
+    var v = c.dataset.v, s = ta.selectionStart || ta.value.length;
+    ta.value = ta.value.slice(0, s) + v + ta.value.slice(ta.selectionEnd || s); ta.focus(); ta.selectionStart = ta.selectionEnd = s + v.length;
+  }); });
+})();
+</script>
+{% endblock %}

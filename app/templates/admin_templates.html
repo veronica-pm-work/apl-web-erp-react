@@ -1,0 +1,166 @@
+{% extends "layout.html" %}
+{# «Шаблоны модулей» (IT) — в стиле «Прав доступа»: слева — модули (колонок / отделов с доступом, поиск), справа —
+   выбранный модуль: шапка (строка модуля, отделы с доступом), карточки отделов с колонками и переключателем
+   «— / Видит / Изменяет»; отделы без доступа — свёрнуты внизу (права у них не действуют); сбоку — живая сводка
+   «Кто изменяет»; внизу — «Сохранить» со счётчиком изменений. Свои колонки — свёрнутым блоком.
+   Пояснения — в руководстве (docs/11_manual, раздел 9.1). #}
+{% block title %}Шаблоны модулей · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% set acc_depts = depts|selectattr('code', 'in', with_access)|list %}
+{% set no_acc = depts|rejectattr('code', 'in', with_access)|list %}
+{% macro dept_card(d, closed=false) -%}
+  {% set nv = namespace(v=0, e=0) %}
+  {% for key, label, cf in fields %}{% set cur = modes.get((key, d.code), '') %}{% if cur == 'view' %}{% set nv.v = nv.v + 1 %}{% elif cur == 'edit' %}{% set nv.e = nv.e + 1 %}{% endif %}{% endfor %}
+  <section class="rg-card tp-card{{ ' rg-on' if nv.v or nv.e }}" data-d="{{ d.name }}">
+    <header><b>{{ d.name }}</b>
+      <span class="tp-all mu sm" title="Всем колонкам этого отдела">все:
+        <button type="button" class="lc-undo" data-all="">—</button>
+        <button type="button" class="lc-undo" data-all="view">видит</button>
+        {% if not spec.readonly or fields|length > spec.readonly|length %}<button type="button" class="lc-undo" data-all="edit">изменяет</button>{% endif %}</span>
+    </header>
+    {% for key, label, cf in fields %}{% set ro = key in (spec.readonly or []) %}{% set cur = modes.get((key, d.code), '') %}
+    <div class="tp-row" data-s="{{ (cf.label if cf else label)|lower }}" data-f="{{ cf.label if cf else label }}">
+      <span class="tp-l">{{ cf.label if cf else label }}{% if cf %} <span class="xc">своя</span>{% endif %}</span>
+      <span class="tp-seg" role="radiogroup" aria-label="{{ d.name }}: {{ cf.label if cf else label }}">
+        {% for v, n in mode_names.items() if not (ro and v == 'edit') %}
+        <label class="tp-o tp-{{ v or 'none' }}"><input type="radio" name="m_{{ key }}_{{ d.code }}" value="{{ v }}" data-v0="{{ cur }}"{{ ' checked' if v == cur }}><span>{{ n }}</span></label>
+        {% endfor %}
+      </span>
+    </div>
+    {% endfor %}
+  </section>
+{%- endmacro %}
+
+<div class="ord-head"><h1>Шаблоны модулей</h1><span class="mu">кто видит и кто изменяет колонки модуля</span></div>
+
+<div class="rg">
+  {# ---------- модули ---------- #}
+  <nav class="rg-depts" aria-label="Модули">
+    <input type="search" class="ofind" id="rg-dq" placeholder="Найти модуль" aria-label="Найти модуль">
+    {% for key, m in modules.items() %}
+      <a class="rg-d{{ ' on' if key == module }}" href="{{ url_for('admin.templates', module=key) }}" data-s="{{ m.t|lower }}">
+        <b>{{ m.t }}</b>
+        <span class="mu sm">{{ mod_stats[key][0] }} {{ 'блоков' if m.blocks else 'колонок' }} · {{ mod_stats[key][1] }} отд.</span>
+      </a>
+    {% endfor %}
+  </nav>
+
+  {# ---------- выбранный модуль ---------- #}
+  <form method="post" action="{{ url_for('admin.templates_save', module=module) }}" class="rg-main" id="tp-f">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="rg-head">
+      <h2>{{ spec.t }}</h2>
+      <div class="sheet-hdr" style="margin:0 0 8px">
+        <span><i>{{ 'Блоки' if spec.blocks else 'Строка модуля' }}</i> {{ 'страницы проекта' if spec.blocks else spec.row }}</span>
+        <span><i>{{ 'Блоков' if spec.blocks else 'Колонок' }}</i> {{ fields|length }}</span>
+        <span><i>Отделов с доступом</i> {{ acc_depts|length }} из {{ depts|length }}</span>
+      </div>
+      <div class="rg-tools">
+        {% if fields|length > 6 %}<input type="search" class="ofind" id="tp-q" placeholder="Найти колонку" aria-label="Найти колонку" style="max-width:260px">{% endif %}
+        {% if not spec.blocks %}<a class="lc-undo" href="{{ url_for('admin.rights', view='table') }}" style="margin-left:auto">доступ отделов к модулю → «Права доступа»</a>{% endif %}
+      </div>
+    </div>
+
+    {% if fields %}
+    <div class="rg-body">
+      <div class="rg-cards tp-cards">
+        {% for d in acc_depts %}{{ dept_card(d) }}{% else %}
+          <div class="empty">Ни у одного отдела нет доступа к модулю — включите его в «Правах доступа».</div>{% endfor %}
+      </div>
+      <div class="rg-side">
+        <aside class="rg-prev" aria-label="Кто изменяет">
+          <div class="mu sm">Кто изменяет</div>
+          <div id="tp-sum"></div>
+          <div class="mu sm" id="tp-none" hidden>Никто ничего не изменяет — только просмотр.</div>
+        </aside>
+        <div class="adm-save rg-save"><span class="mu" id="tp-n">Изменений нет</span>
+          <button class="btn" id="tp-b" disabled>Сохранить</button></div>
+      </div>
+    </div>
+    {% if no_acc %}
+    <details class="box bfold wide" style="margin-top:12px">
+      <summary><b>Отделы без доступа к модулю</b><span class="mu">{{ no_acc|length }} — права на колонки у них не действуют</span></summary>
+      <div class="rg-cards tp-cards" style="padding:4px 12px 12px">{% for d in no_acc %}{{ dept_card(d) }}{% endfor %}</div>
+    </details>
+    {% endif %}
+    {% else %}
+    <div class="tw"><div class="empty">В модуле пока нет колонок — добавьте свою ниже.</div></div>
+    {% endif %}
+  </form>
+</div>
+
+{% if not spec.blocks %}
+{% set customs = fields|selectattr(2)|list %}
+<details class="box bfold wide" id="own" style="margin-top:12px">
+  <summary><b>Свои колонки</b><span class="mu">{{ customs|length or 'нет' }} · добавить новую</span></summary>
+  <form method="post" action="{{ url_for('admin.template_field_add', module=module) }}" class="adm-add">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="text" name="label" maxlength="80" required placeholder="Название, напр. Номер плавки" aria-label="Название колонки">
+    <select name="ftype" aria-label="Тип">{% for v, n in types.items() %}<option value="{{ v }}">{{ n }}</option>{% endfor %}</select>
+    <button class="btn bsm">＋ Добавить колонку</button>
+  </form>
+  {% if customs %}
+  <table class="lz sheet adm-own">
+    <thead><tr><th>Порядок и название</th><th>Тип</th><th class="c">Заполнено</th><th></th></tr></thead>
+    <tbody>
+    {% for key, label, cf in customs %}
+      <tr>
+        <td><form method="post" action="{{ url_for('admin.template_field_save', field_id=cf.id) }}" class="adm-add">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="number" name="sort_order" value="{{ cf.sort_order }}" aria-label="Порядок" class="adm-ord">
+          <input type="text" name="label" value="{{ cf.label }}" maxlength="80" required aria-label="Название">
+          <button class="btn sec bsm">Сохранить</button></form></td>
+        <td>{{ types[cf.ftype] }}</td>
+        <td class="c">{{ cf.values|length }}</td>
+        <td><form method="post" action="{{ url_for('admin.template_field_delete', field_id=cf.id) }}" class="inl"
+                  onsubmit="return confirm('Удалить колонку «{{ cf.label }}» и все её значения ({{ cf.values|length }})?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="lc-undo dgt">удалить</button></form></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</details>
+{% endif %}
+
+<script>
+(function () {
+  var dq = document.getElementById("rg-dq");
+  if (dq) dq.oninput = function () { var s = dq.value.trim().toLowerCase();
+    document.querySelectorAll(".rg-d").forEach(function (a) { a.hidden = s && a.dataset.s.indexOf(s) < 0; }); };
+  var f = document.getElementById("tp-f"), b = document.getElementById("tp-b");
+  if (!f || !b) return;
+  var radios = f.querySelectorAll("input[type=radio]"), dirty = false;
+  function render() {
+    var k = 0, edit = {};
+    f.querySelectorAll(".tp-row").forEach(function (r) {
+      var on = r.querySelector("input:checked"), v = on ? on.value : "", v0 = r.querySelector("input").dataset.v0;
+      var ch = v !== v0; k += ch; r.classList.toggle("adm-ch", ch);
+      if (v === "edit" && !r.closest("details")) (edit[r.dataset.f] = edit[r.dataset.f] || []).push(r.closest(".tp-card").dataset.d);
+    });
+    f.querySelectorAll(".tp-card").forEach(function (c) { c.classList.toggle("rg-on", !!c.querySelector("input[value=view]:checked, input[value=edit]:checked")); });
+    var keys = Object.keys(edit), html = "";
+    keys.forEach(function (col) { html += '<div class="rg-ms">' + col + "</div>" + edit[col].map(function (d) { return '<div class="rg-mi">' + d + "</div>"; }).join(""); });
+    document.getElementById("tp-sum").innerHTML = html;
+    document.getElementById("tp-none").hidden = keys.length > 0;
+    dirty = k > 0; b.disabled = !dirty;
+    var n = document.getElementById("tp-n"); n.textContent = k ? "Изменений: " + k : "Изменений нет"; n.classList.toggle("adm-n-on", dirty);
+  }
+  f.addEventListener("change", render);
+  f.addEventListener("click", function (e) {
+    var a = e.target.closest("[data-all]"); if (!a) return;
+    a.closest(".tp-card").querySelectorAll(".tp-row").forEach(function (r) {
+      var x = r.querySelector('input[value="' + a.dataset.all + '"]') || r.querySelector('input[value="view"]'); if (x) x.checked = true; });
+    render();
+  });
+  var q = document.getElementById("tp-q");
+  if (q) q.oninput = function () { var s = q.value.trim().toLowerCase();
+    f.querySelectorAll(".tp-row").forEach(function (r) { r.hidden = s && r.dataset.s.indexOf(s) < 0; }); };
+  f.addEventListener("submit", function () { dirty = false; });
+  window.addEventListener("beforeunload", function (e) { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+  render();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,21 @@
+{# PDF технолога к ведомости деталей ВК (25.11.2026): ссылки на всех шагах цепочки; «×» — только тому, кто прикрепляет #}
+{% macro vk_links(files, can_del=false, label='') -%}
+  {% if files %}<span class="vk-files sm">{% if label %}<span class="mu">{{ label }}</span> {% endif %}{% for vf in files %}
+    <a class="chip s-i" href="{{ url_for('main.vk_file_open', file_id=vf.id) }}" target="_blank" rel="noopener"
+       title="Прикрепил(а) {{ vf.uploaded_by.display_name if vf.uploaded_by else '' }}, {{ vf.uploaded_at|dt }}">📎 {{ vf.original_name }}</a>
+    {%- if can_del %}<form method="post" action="{{ url_for('main.vk_file_delete', file_id=vf.id) }}" class="inl"
+        onsubmit="return confirm('Убрать файл «{{ vf.original_name }}»?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ request.full_path }}"><button class="lc-undo" title="Убрать файл">×</button></form>{% endif %}
+  {% endfor %}</span>{% endif %}
+{%- endmacro %}
+
+{% macro vk_upload(project, parts=()) -%}
+  <form method="post" action="{{ url_for('main.vk_file_add', project_id=project.id) }}" enctype="multipart/form-data" class="inl vk-up">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ request.full_path }}#vk-{{ project.id }}">
+    <input type="file" name="file" accept="application/pdf,.pdf" multiple required aria-label="PDF к ведомости ВК {{ project.number }}">
+    {% if parts %}<select name="part_id" aria-label="К чему прикрепить"><option value="">ко всей ведомости</option>
+      {% for part in parts %}<option value="{{ part.id }}">к детали {{ part.drawing_no }}</option>{% endfor %}</select>{% endif %}
+    <button class="btn sec bsm">Прикрепить PDF</button>
+  </form>
+{%- endmacro %}

@@ -1,0 +1,174 @@
+{% extends "layout.html" %}
+{# «BOM — список деталей»: список карточек (ход: отправлен в ТО → технолог → работы → выдан в производство) и страница
+   BOM с вкладками «Состав и работы» и «Предварительный расчёт материала». Пояснения — docs/11_manual («BOM»). #}
+{% from "_cards.html" import mini %}
+{% block title %}BOM{% if b %} · {{ p.number }}{% endif %} · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+{% if not b %}
+<div class="ord-head"><h1>Загрузка проекта BOM</h1><span class="mu">состав без работ: конструктор / РП → технолог → производство</span></div>
+<div class="stat-pills">
+  <a class="sp-i{{ ' on' if not arch }}" href="{{ url_for('bom.index') }}"><b>{{ n_work }}</b> в работе</a>
+  {% if n_arch %}<a class="sp-i{{ ' on' if arch }}" href="{{ url_for('bom.index', f='arch') }}"><b>{{ n_arch }}</b> мой архив</a>{% endif %}
+</div>
+{% if can_upload and not arch %}
+<section class="ocard">
+  <form method="post" action="{{ url_for('bom.upload') }}" enctype="multipart/form-data" class="itp-head-f">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="pll-q"><span class="pll-lb">Файл BOM <span class="mu">— .xlsx</span></span><input type="file" name="file" accept=".xlsx" required></label>
+    <label class="pll-q"><span class="pll-lb">№ заказа <span class="mu">— пусто: по чертежам</span></span><input type="text" name="order_no" maxlength="20" placeholder="26121"></label>
+    <label class="pll-q"><span class="pll-lb">Дробь</span><input type="text" name="frac" maxlength="20" placeholder="01"></label>
+    <button class="btn">⬆ Загрузить BOM</button>
+  </form>
+</section>
+{% endif %}
+{% for r in rows %}{% set bb, p = r.b, r.p %}
+<section class="ocard{{ ' st-idle' if p.release or p.bom_archive }}{{ ' st-act' if not p.release and not p.bom_archive and (not bb.sent_at or r.with_ops < r.total) }}">
+  <div class="ocard-top">
+    <div class="ocard-name"><a href="{{ url_for('bom.view', project_id=p.id) }}"><b>{{ p.number }}</b></a>
+      <span class="oname">{% for pr in p.products %}{{ pr.name or pr.code }}{% endfor %}</span>
+      {% if p.itp_link %}<span class="mu">ITP {{ p.itp_link.itp.number }}</span>{% else %}<span class="chip s-p">не привязан к заказу</span>{% endif %}
+      {% if p.bom_archive %}<span class="chip s-w">в архиве</span>
+      {% elif p.release %}<span class="chip s-d">выдан в производство</span>
+      {% elif not bb.sent_at %}<span class="chip s-p">не отправлен в технологический отдел</span>
+      {% elif not bb.tech %}<span class="chip s-p">ждёт назначения технолога</span>
+      {% elif r.with_ops < r.total %}<span class="chip s-i">технолог проставляет работы</span>
+      {% else %}<span class="chip s-p">работы проставлены — можно выдавать</span>{% endif %}
+    </div>
+    <a class="btn sec bsm" href="{{ url_for('bom.view', project_id=p.id) }}">Открыть</a>
+  </div>
+  <div class="ocard-prog">{{ mini('Позиции с работами', [r.with_ops, r.total], 'У позиции проставлена хотя бы одна работа') }}
+    <span class="mu sm">загрузил(а) {{ bb.uploaded_by.display_name if bb.uploaded_by else '' }}, {{ (bb.uploaded_at|dt)[:10] }}{% if bb.tech %} · технолог {{ bb.tech.display_name }}{% endif %}</span></div>
+</section>
+{% else %}
+<div class="tw"><div class="empty">BOM пока нет.</div></div>
+{% endfor %}
+
+{% else %}
+<div class="crumb"><a href="{{ url_for('bom.index') }}">BOM</a> › {{ p.number }}</div>
+<div class="ord-head"><h1>BOM · {{ p.number }}</h1><span class="mu">{% for pr in p.products %}{{ pr.name or pr.code }}{% endfor %}{% if p.itp_link %} · <a href="{{ url_for('itp.view', itp_id=p.itp_link.itp_id) }}">ITP {{ p.itp_link.itp.number }}</a>{% endif %}</span></div>
+<section class="ocard{{ ' st-idle' if p.release or p.bom_archive else ' st-act' }}">
+  {% if p.bom_archive %}<p class="mu sm"><span class="chip s-w">в архиве</span> {{ (p.bom_archive.at|dt)[:10] }} — BOM видите только вы.</p>{% endif %}
+  {% set oa = order_add %}
+  {% if oa and oa.pending %}<p class="sm"><span class="chip s-p">ждёт «Добавить в заказ»</span> отправлен {{ (oa.requested_at|dt)[:16] }}{% if oa.requested_by %} · {{ oa.requested_by.display_name }}{% endif %} — решает руководитель проекта заказа (нет его — маркетинг).</p>
+  {% elif oa and oa.decision == 'reject' %}<p class="sm"><span class="chip s-l">добавление в заказ отклонено</span> {{ oa.decided_by.display_name if oa.decided_by else '' }}, {{ (oa.decided_at|dt)[:16] }}{% if oa.note %} — {{ oa.note }}{% endif %}. Исправьте и отправьте снова, или «В архив» / «Удалить».</p>{% endif %}
+  {# 25.11.2026: черновик → руководителю проекта («Добавить в заказ») → в ТО → технолог → «Сделано» (изделие) → в производство #}
+  <ol class="sh-steps itp-steps">
+    <li class="ok"><b>BOM загружен</b><span class="mu sm">{{ b.uploaded_by.display_name if b.uploaded_by else '' }} · {{ (b.uploaded_at|dt)[:10] }}</span></li>
+    <li class="{{ 'ok' if oa and oa.decision == 'add' else ('cur' if not b.sent_at else '') }}"><b>Добавлен в заказ</b><span class="mu sm">{% if oa and oa.decision == 'add' %}{{ oa.decided_by.display_name if oa.decided_by else '' }}{% elif oa and oa.pending %}ждёт руководителя проекта{% else %}руководитель проекта{% endif %}</span></li>
+    <li class="{{ 'ok' if b.sent_at else '' }}"><b>В технологическом отделе</b><span class="mu sm">{{ (b.sent_at|dt)[:10] if b.sent_at else '—' }}</span></li>
+    <li class="{{ 'ok' if b.tech else ('cur' if b.sent_at else '') }}"><b>Технолог</b><span class="mu sm">{{ b.tech.display_name if b.tech else 'назначает главный технолог' }}</span></li>
+    <li class="{{ 'ok' if p.bom_done else ('cur' if b.tech and b.sent_at else '') }}"><b>Сделано — изделие</b><span class="mu sm">{% if p.bom_done %}{{ (p.bom_done.at|dt)[:10] }}{% else %}{{ 'работы у всех позиций' if not blockers else 'без работ: ' ~ blockers }}{% endif %}</span></li>
+    <li class="{{ 'ok' if p.release else ('cur' if p.bom_done else '') }}"><b>Чертежи выданы в производство</b><span class="mu sm">{{ (p.release.at|dt)[:10] if p.release else '—' }}</span></li>
+  </ol>
+  <div class="itp-act">
+    {% if can_request %}<form method="post" action="{{ url_for('bom.request_pm', project_id=p.id) }}" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn" title="Руководитель проекта заказа «Добавить в заказ» — BOM уйдёт в технологический отдел">Отправить руководителю проекта</button></form>{% endif %}
+    {% if can_send %}<form method="post" action="{{ url_for('bom.send', project_id=p.id) }}" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn" title="Вы руководитель проекта: добавить в заказ и передать в технологический отдел">Добавить в заказ и отправить в ТО</button></form>{% endif %}
+    {% if can_done %}<form method="post" action="{{ url_for('bom.done', project_id=p.id) }}" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if p.bom_done %}<input type="hidden" name="undo" value="1"><button class="lc-undo">снять «Сделано»</button>
+      {% else %}<button class="btn" title="Проверка: у каждой позиции хотя бы одна работа — тогда BOM становится изделием">Сделано</button>{% endif %}</form>{% endif %}
+    {% if can_archive %}<form method="post" action="{{ url_for('bom.archive', project_id=p.id) }}" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if p.bom_archive %}<input type="hidden" name="undo" value="1"><button class="btn sec">Вернуть из архива</button>
+      {% else %}<button class="btn sec">В архив</button>{% endif %}</form>{% endif %}
+    {% if can_show %}<form method="post" action="{{ url_for('bom.show', project_id=p.id) }}" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if p.bom_shown %}<input type="hidden" name="undo" value="1"><button class="btn sec" title="Показан {{ (p.bom_shown.at|dt)[:10] }}: видят маркетинг, руководители проектов, руководитель КО">Скрыть (сейчас показан)</button>
+      {% else %}<button class="btn" title="Увидят маркетинг, руководители проектов, руководитель конструкторского отдела">Показать</button>{% endif %}</form>{% endif %}
+    {% if can_tech and not b.tech %}<a class="btn" href="{{ url_for('bom.view', project_id=p.id, tab='team') }}">Назначить технолога в «Команде»</a>{% endif %}
+    {% if can_link %}<form method="post" action="{{ url_for('bom.link', project_id=p.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <select name="itp_id" aria-label="Заказ"><option value="">{{ 'Сменить заказ…' if p.itp_link else 'Выбрать заказ…' }}</option>
+        {% for i in link_itps if not p.itp_link or i.id != p.itp_link.itp_id %}<option value="{{ i.id }}">{{ i.number }}{% if i.title %} · {{ i.title }}{% endif %}</option>{% endfor %}
+        <option value="none">Заказа нет — создать шаблон заказа (или к заказу с этим номером)</option></select>
+      <button class="btn{{ ' sec' if p.itp_link }}">{{ 'Сменить заказ' if p.itp_link else 'Привязать к заказу' }}</button></form>{% endif %}
+    {% if can_release %}<form method="post" action="{{ url_for('main.project_release', project_id=p.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+      {% if not p.release %}<button class="btn"{% if blockers %} disabled title="Сначала проставьте работы всем позициям ({{ blockers }} без работ)"{% elif not p.bom_done %} disabled title="Сначала «Сделано»"{% endif %}>Чертежи выданы в производство</button>
+      {% elif not p.launch %}<input type="hidden" name="undo" value="1"><button class="lc-undo">снять с производства</button>{% endif %}</form>{% endif %}
+    {% if can_delete %}<form method="post" action="{{ url_for('bom.delete', project_id=p.id) }}" class="inl"
+          onsubmit="return confirm('Удалить BOM {{ p.number }} из системы? Отменить нельзя.')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="lc-undo ws-del">удалить</button></form>{% endif %}
+  </div>
+</section>
+<div class="seg itp-tabs">
+  <a class="fl{{ ' on' if tab == 'list' }}" href="{{ url_for('bom.view', project_id=p.id) }}">Состав и работы ({{ comps|length }})</a>
+  <a class="fl{{ ' on' if tab == 'mat' }}" href="{{ url_for('bom.view', project_id=p.id, tab='mat', kerf=kerf|qty) }}">Сводная ведомость материала</a>
+  <a class="fl{{ ' on' if tab == 'cut' }}" href="{{ url_for('bom.view', project_id=p.id, tab='cut', kerf=kerf|qty) }}">Раскрой профиля</a>
+  <a class="fl{{ ' on' if tab == 'team' }}" href="{{ url_for('bom.view', project_id=p.id, tab='team') }}">Команда</a>
+  {% if tab in ('mat', 'cut') %}<a class="fl bom-xls" href="{{ url_for('bom.export_xlsx', project_id=p.id, kerf=kerf|qty) }}" title="Сводная ведомость материала и раскрой профиля — Excel">⬇ Excel</a>{% endif %}
+</div>
+{% if tab == 'cut' %}
+<form method="get" class="lg-f">
+  <input type="hidden" name="tab" value="cut">
+  <label class="mu sm">Ширина реза, мм <input type="number" name="kerf" value="{{ kerf|qty }}" min="0" max="20" step="0.5" style="width:80px" onchange="this.form.submit()"></label>
+  <span class="mu sm">· длина поставки профиля — 6 м; если деталь длиннее 6 м — профиль считается на 12 м.</span>
+</form>
+{% elif tab == 'mat' %}<p class="mu sm">Длина поставки профиля — 6 м; если деталь длиннее 6 м — профиль считается на 12 м. Ширина реза — {{ kerf|qty }} мм.</p>
+{% endif %}
+{% if tab == 'team' %}
+{% set itp = p.itp_link.itp if p.itp_link else none %}
+{% for title, who, note in [('Загрузил BOM', b.uploaded_by, (b.uploaded_at|dt)[:10]), ('Конструктор (ITP)', itp.member('design').user if itp and itp.member('design') else none, ''), ('Руководитель проекта (ITP)', itp.member('pm').user if itp and itp.member('pm') else none, '')] %}
+<section class="ocard"><div class="ocard-top"><div class="ocard-name"><b>{{ title }}</b>
+  {% if who %}<span class="oname">{{ who.display_name }}</span>{% else %}<span class="chip s-w">не назначен</span>{% endif %}<span class="mu">{{ note }}</span></div></div></section>
+{% endfor %}
+<section class="ocard{{ ' st-act' if can_tech and not b.tech }}"><div class="ocard-top"><div class="ocard-name"><b>Технолог</b>
+  {% if b.tech %}<span class="oname">{{ b.tech.display_name }}</span>{% elif b.sent_at %}<span class="chip s-p">не назначен</span>{% else %}<span class="chip s-w">после «Отправить в технологический отдел»</span>{% endif %}</div>
+  {% if can_tech %}<form method="post" action="{{ url_for('bom.set_tech', project_id=p.id) }}" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <select name="user_id" aria-label="Технолог" onchange="this.form.submit()"><option value="">{{ 'Заменить…' if b.tech else 'Выбрать технолога…' }}</option>
+      {% for u in techs %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select></form>{% endif %}</div></section>
+<p class="mu sm">Технолога назначает главный технолог или руководитель проекта (загрузивший BOM или РП ITP).</p>
+{% endif %}
+{% if tab == 'mat' %}
+{% set kg = summary|selectattr('kg')|sum(attribute='kg') %}
+<div class="pll-facts itp-facts"><span><i>Металл всего, примерно</i><b>{{ '%.0f'|format(kg) }} кг</b></span>
+  <span><i>Строк ведомости</i><b>{{ summary|length }}</b></span>
+  <span><i>Код найден в справочнике</i><b>{{ summary|selectattr('exact')|list|length }} из {{ summary|length }}</b></span></div>
+<div class="tw"><table class="lz sheet">
+  <thead><tr><th>Вид</th><th>Профиль / позиция</th><th>Материал</th><th>Код в справочнике</th><th>Ед.</th><th>Нетто</th><th>С учётом раскроя</th><th>Масса, кг</th><th>Как посчитано</th></tr></thead>
+  <tbody>{% for x in summary %}<tr>
+    <td class="mu sm">{{ x.kind }}</td><td><b>{{ x.prof }}</b>{% if x.bars %} <span class="mu sm">· {{ x.bars }} шт по {{ (x.stock / 1000)|qty }} м</span>{% endif %}</td><td>{{ x.mat }}</td>
+    <td>{% if x.goods %}<span class="chip {{ 's-d' if x.exact else 's-p' }}" title="{{ x.goods.name }}{{ '' if x.exact else ' — точного совпадения нет, проверьте' }}">{{ x.goods.code }}{{ '' if x.exact else ' ?' }}</span>{% else %}<span class="chip s-w">нет в справочнике</span>{% endif %}</td>
+    <td>{{ x.unit }}</td><td>{{ ('%.3f' if x.unit == 'м²' else '%.2f')|format(x.net) if x.unit != 'шт' else x.net|qty }}</td><td><b>{{ ('%.3f' if x.unit == 'м²' else '%.2f')|format(x.need) if x.unit != 'шт' else x.need|qty }}</b></td>
+    <td><b>{{ '%.1f'|format(x.kg) if x.kg else '—' }}</b></td>
+    <td class="mu sm{{ ' bom-special' if x.special }}">{% if x.sheet_note %}<span class="chip {{ 's-l' if x.special else 's-p' }}">{{ x.sheet_note }}</span><br>{% endif %}{% if x.formula %}{{ x.formula }} = {{ '%.1f'|format(x.kg) }} кг{% elif x.bars %}{{ x.bars }} × {{ (x.stock / 1000)|qty }} м{% endif %}</td></tr>{% else %}<tr><td colspan="9" class="empty">Материалов нет.</td></tr>{% endfor %}</tbody></table></div>
+<details class="help-d"><summary>Как считается</summary><p class="mu sm">Лист — длина × ширина × кол-во (м²), масса по толщине и плотности
+  (сталь 7,85; нержавейка 1.43xx — 7,9, 1.44xx / 1.45xx — 8,0; алюминий — 2,7): кг = м² × толщина мм × плотность,
+  без отходов раскроя листа. Профиль, трубы, прутки, швеллеры, балки —
+  нетто (сумма длин деталей) и с учётом раскроя на длину поставки (6 м, деталь длиннее 6 м — 12 м); масса — по весу 1 м из справочника, иначе по
+  сечению. Код — по шаблонам справочника товаров (PL*, PR*, PS*, RB*, SB*, FB*, AB*, IPE…, UPN…); «?» — точного кода нет,
+  предложен ближайший той же группы стали.</p></details>
+{% elif tab == 'cut' %}
+{% for g in cuts %}
+<details class="ocard{{ ' st-act' if g.too_long }}" open>
+  <summary class="ocard-top"><div class="ocard-name"><b>{{ g.prof }}</b> <span class="oname">{{ g.mat }}</span>
+    {% if g.goods %}<span class="chip {{ 's-d' if g.exact else 's-p' }}" title="{{ g.goods.name }}">{{ g.goods.code }}{{ '' if g.exact else ' ?' }}</span>{% endif %}
+    <span class="chip s-i">{{ g.n_bars }} шт по {{ (g.stock / 1000)|qty }} м</span><span class="mu">использование {{ '%.0f'|format(g.use) }}% · нетто {{ '%.2f'|format(g.net_m) }} м</span>
+    {% if g.too_long %}<span class="chip s-l">длиннее 12 м: {{ g.too_long|length }}</span>{% endif %}</div></summary>
+  <div class="tw"><table class="lz sheet"><thead><tr><th>№</th><th>Детали (длина, мм)</th><th>Остаток, мм</th></tr></thead>
+    <tbody>{% for bar in g.bars %}<tr><td class="mu">{{ loop.index }}</td>
+      <td>{% for ln, code in bar.cuts %}<span class="chip s-w" title="{{ code }}">{{ ln|qty }}</span> {% endfor %}</td><td>{{ bar.rest|round(0)|int }}</td></tr>{% endfor %}
+    {% for ln, code in g.too_long %}<tr><td class="mu">—</td><td><span class="chip s-l" title="{{ code }}">{{ ln|qty }}</span> длиннее 12 м — сварной стык или профиль под заказ</td><td></td></tr>{% endfor %}</tbody></table></div>
+</details>
+{% else %}<div class="tw"><div class="empty">Профиля для раскроя нет (трубы, прутки, полоса, уголок, швеллеры, балки).</div></div>{% endfor %}
+{% elif tab == 'list' %}
+<form method="post" action="{{ url_for('bom.save_ops', project_id=p.id) }}" id="bom-f">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{% if can_ops %}<div class="stat-pills hd-sticky"><span class="sp-i{{ ' hot' if blockers }}"><b>{{ blockers }}</b> позиций без работ</span>
+  <label class="sp-i"><input type="checkbox" name="bought" value="1"> покупным — «ПК»</label>
+  <div class="hd-save"><button class="btn">Сохранить</button></div></div>{% endif %}
+<div class="tw scroll"><table class="lz sheet">
+  <thead><tr><th>№</th><th>Чертёж</th><th>Наименование</th><th>Тип / стандарт</th><th>Материал</th><th>Код материала</th><th>Размер</th><th>Кол-во</th><th>Работы</th></tr></thead>
+  <tbody>{% for c in comps %}<tr class="{{ 'asm' if (c.ctype or '').startswith('06') }}">
+    <td class="mu">{{ c.nr }}</td><td class="nowrap{{ (' lv' ~ ([c.level, 7]|min)) if c.level }}"><b>{{ c.code }}</b></td><td>{{ c.name }}</td>
+    <td class="sm">{{ c.mat_note }}</td><td>{{ c.material }}</td>
+    <td class="nowrap">{% set r = codes.get(c.id) %}{% if r and r.goods %}<span class="chip {{ 's-d' if r.exact else 's-p' }}" title="{{ r.goods.name }}{{ '' if r.exact else ' — точного кода нет, проверьте' }}">{{ r.goods.code }}{{ '' if r.exact else ' ?' }}</span>{% elif r and r.info.kind not in ('assembly',) %}<span class="mu sm">—</span>{% endif %}</td>
+    {% set fmt = r.info.fmt if r and r.info else none %}
+    <td class="nowrap sm{{ ' bom-special' if fmt and fmt[0] == 'special' }}">{{ c.note }} {{ c.blank }}{% if fmt %}<br><span class="chip {{ 's-l' if fmt[0] == 'special' else 's-p' }}">{{ fmt[1] }}</span>{% endif %}</td><td>{{ c.qty|qty if c.qty is not none else '' }}</td>
+    <td class="nowrap">{% if can_ops %}<input type="text" name="ops-{{ c.id }}" value="{{ c.ops_sorted|map(attribute='code_raw')|join(', ') }}" placeholder="ЛР, Г, СБО" aria-label="Работы {{ c.code }}" style="min-width:150px">
+      {% else %}{% for o in c.ops_sorted %}<span class="chip s-w">{{ o.code_raw }}</span>{% else %}<span class="chip s-p">нет работ</span>{% endfor %}{% endif %}</td>
+  </tr>{% endfor %}</tbody></table></div>
+</form>
+{% endif %}
+{% endif %}
+{% endblock %}

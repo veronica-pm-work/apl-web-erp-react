@@ -1,0 +1,739 @@
+{% extends "layout.html" %}
+{# Карточка заказа (заказ и его ITP — одна запись): «Обзор» (договор, ход цепочки, одно главное действие), «Команда»,
+   «ITP — Inspection and Test Plan» (редактор по образцу ITP_template_blank), «Изделия» (маршрутки, BOM, бригада, WPS),
+   «Плановые даты» всех изделий, «Progress report», «Письма». Пояснения — docs/11_manual («Карточка заказа»). #}
+{% block title %}Заказ {{ itp.number }} · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{{ url_for('itp.index') }}">Управление заказами</a> › {{ itp.number }}</div>
+<div class="ord-head">
+  <h1>Заказ {{ itp.number }}</h1><span class="mu">{{ itp.title }}{% if itp.customer %} · {{ itp.customer }}{% endif %}{% if itp.closed_at %} · закрыт{% endif %}</span>
+  <div class="itp-hd-act">
+    <a class="fl" href="{{ url_for('itp.export_zip', itp_id=itp.id) }}" title="Весь заказ одним архивом: Excel изделий, маршрутки с плавками, ITP, Progress report, NDT, PDF протоколов ОТК">⬇ Выгрузить заказ</a>
+    {% if tab == 'plan' %}<a class="fl" href="{{ url_for('itp.export_xlsx', itp_id=itp.id, p=cur_p.id if cur_p else None) }}" title="ITP — новый файл Excel по образцу">⬇ Excel ITP{{ ' ' ~ cur_p.number if cur_p }}</a>{% endif %}
+  </div>
+</div>
+{% set tabs = [('main', 'Что мне сделать'), ('team', 'Команда'), ('plan', 'ITP — Inspection and Test Plan' ~ (' (не нужен)' if is_not_needed else '')), ('routes', 'Изделия (' ~ routes|length ~ ')'), ('dates', 'Плановые даты')] %}
+{% if can_progress %}{% set tabs = tabs + [('progress', 'Progress report')] %}{% endif %}
+{% if can_risks %}{% set tabs = tabs + [('risks', 'Риски')] %}{% endif %}
+{% if can_regs %}{% set tabs = tabs + [('regs', 'Документы и расчёты')] %}{% endif %}
+<div class="seg itp-tabs">
+  {% for key, label in tabs + [('mail', 'Письма (' ~ itp.mails|length ~ ')')] if key not in ui_off or key == tab %}
+  <a class="fl{{ ' on' if tab == key }}" href="{{ url_for('itp.view', itp_id=itp.id, tab=key) }}">{{ label }}</a>{% endfor %}
+  {% if can_charts %}<a class="fl{{ ' on' if tab == 'charts' }}" href="{{ url_for('itp.view', itp_id=itp.id, tab='charts') }}" title="Ганта, готовность по этапам, отклонения, темп и прогноз — по изделиям этого заказа">Диаграммы</a>{% endif %}
+  {% if can_ndt %}<a class="fl{{ ' on' if tab == 'ndt' }}" href="{{ url_for('itp.view', itp_id=itp.id, tab='ndt') }}" title="Контроль швов NDT изделий этого заказа">NDT</a>{% endif %}
+  {% if can_ship %}<a class="fl{{ ' on' if tab == 'ship' }}" href="{{ url_for('itp.view', itp_id=itp.id, tab='ship') }}" title="Упаковка и отгрузка изделий этого заказа">Отгрузка</a>{% endif %}
+</div>
+
+{% if tab == 'main' %}
+{# ---------------- «Что мне сделать» (24.11.2026): только кнопки моей роли на текущем шаге; редкие действия — «⋯ Ещё»
+   (что показывать — IT: «Права доступа» → «Карточка заказа»); ход заказа и данные — свёрнуты ниже ---------------- #}
+{% set no_svar = routes|rejectattr('svar')|list %}
+{% set acts %}
+    {% if not itp.handed_to and can_hand %}
+      <form method="post" action="{{ url_for('itp.hand', itp_id=itp.id) }}" class="inl" onsubmit="return confirm('Чертежи переданы в конструкторский отдел? Руководитель отдела получит письмо.')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="to" value="design">
+        <button class="btn">Чертежи переданы конструкторскому отделу</button></form>
+      <form method="post" action="{{ url_for('itp.hand', itp_id=itp.id) }}" class="inl" onsubmit="return confirm('Передать чертежи сразу в технологический отдел, минуя конструкторов?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="to" value="tech">
+        <button class="btn sec">Чертежи переданы технологическому отделу (без проработки конструктора)</button></form>
+    {% endif %}
+    {% if can_design_toggle %}
+      <form method="post" action="{{ url_for('itp.design_need', itp_id=itp.id) }}" class="inl"
+            onsubmit="return confirm('{{ 'Нужна проработка конструктора? Руководитель конструкторского отдела получит письмо и назначит конструктора.' if itp.handed_to == 'tech' else 'Без проработки конструктора? Конструкторы этот заказ не увидят.' }}')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="need" value="{{ '1' if itp.handed_to == 'tech' else '0' }}">
+        <button class="btn sec">{{ 'Нужна проработка конструктора' if itp.handed_to == 'tech' else 'Без проработки конструктора' }}</button></form>
+    {% endif %}
+    {% if is_designer and itp.handed_to == 'design' and not itp.design_done_at %}
+      <form method="post" action="{{ url_for('itp.design_done', itp_id=itp.id) }}" class="inl" onsubmit="return confirm('Чертежи проработаны и отданы в технологический отдел?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn">Чертежи проработаны и отданы в технологический отдел</button></form>
+    {% endif %}
+    {% if itp.tech_open and no_svar and itp.wps_skip is none and current_user.role == 'svar' and can_edit('itp', 'team_svar') %}
+      <a class="btn" href="{{ url_for('itp.view', itp_id=itp.id, tab='routes') }}">Записаться инженером по сварке на изделие</a>
+    {% endif %}
+    {% if (not itp.member('pm') and can_edit('itp', 'team_pm')) or (itp.handed_to == 'design' and not itp.member('design') and can_edit('itp', 'team_design')) or (itp.tech_open and not itp.member('tech') and can_edit('itp', 'team_tech')) %}
+      <a class="btn" href="{{ url_for('itp.view', itp_id=itp.id, tab='team') }}">Назначить в «Команде»</a>{% endif %}
+    {% if routes|selectattr('svar')|selectattr('svar.user_id', 'equalto', current_user.id)|rejectattr('wps')|list %}
+      <a class="btn" href="{{ url_for('itp.view', itp_id=itp.id, tab='routes') }}">Журнал WPS — изделия</a>{% endif %}
+    {% if can_compose and c.total == 0 and not is_not_needed %}
+      <a class="btn sec" href="{{ url_for('itp.view', itp_id=itp.id, tab='plan') }}">Заполнить ITP</a>{% endif %}
+{% endset %}
+{% set rare %}
+    {% if 'asksvar' not in ui_off and (no_svar or not routes) and itp.wps_skip is none and current_user.role in ('techhead', 'marketing', 'pm') and itp.tech_open %}
+      <form method="post" action="{{ url_for('itp.ask_svar', itp_id=itp.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="lnk" title="Письмо на общий адрес сварочного отдела; пока никто не запишется — повтор сам">Письмо в сварочный отдел</button></form>{% endif %}
+    {% if 'wpsskip' not in ui_off and can_wps_skip %}
+      <form method="post" action="{{ url_for('itp.wps_skip', itp_id=itp.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if itp.wps_skip %}<input type="hidden" name="undo" value="1"><button class="lnk">WPS нужен — включить</button>
+        {% else %}<button class="lnk" onclick="return confirm('WPS для заказа {{ itp.number }} не нужен? Бригада увидит сборки без инженера по сварке.')">WPS не нужен</button>{% endif %}</form>{% endif %}
+    {% if 'notneeded' not in ui_off and not is_empty and can_not_needed %}
+      <form method="post" action="{{ url_for('itp.set_not_needed', itp_id=itp.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if is_not_needed %}<input type="hidden" name="undo" value="1"><button class="lnk">ITP нужен — включить</button>
+        {% else %}<button class="lnk" onclick="return confirm('ITP для этого заказа не нужен? Журнал WPS для бригады требоваться не будет.')">ITP для заказа не нужен</button>{% endif %}</form>{% endif %}
+    {% if can_ship_skip and not itp.closed_at %}{# 25.11.2026: без упаковки и отгрузки — готовые изделия сами в архив #}
+      <form method="post" action="{{ url_for('itp.ship_skip', itp_id=itp.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if itp.ship_skip %}<input type="hidden" name="undo" value="1"><button class="lnk">Упаковка и отгрузка нужны — включить</button>
+        {% else %}<button class="lnk" onclick="return confirm('Упаковка и отгрузка для заказа {{ itp.number }} не нужны? Изделия с выполненными работами уйдут в архив сами.')">Упаковка и отгрузка не нужны</button>{% endif %}</form>{% endif %}
+    {% if 'merge' not in ui_off and merge_targets %}<form method="post" action="{{ url_for('itp.merge', itp_id=itp.id) }}" onsubmit="return confirm('Перенести маршрутки в выбранный заказ и удалить этот пустой?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <select name="target_id" aria-label="Заказ, который уже есть" onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.submit()"><option value="">Объединить с заказом…</option>
+        {% for x in merge_targets %}<option value="{{ x.id }}">{{ x.number }}{% if x.title %} · {{ x.title }}{% endif %}</option>{% endfor %}</select></form>{% endif %}
+{% endset %}
+{% if is_empty %}
+<section class="ocard{{ ' st-idle' if is_not_needed else ' st-act' }}">
+  <div class="ocard-top"><div class="ocard-name"><b>{{ 'ITP не нужен' if is_not_needed else 'Шаблон заказа' }}</b>
+    <span class="mu">создан при загрузке маршрутки / BOM без заказа — {{ itp.empty.by.display_name if itp.empty.by else '' }}, {{ (itp.empty.at|dt)[:10] }}{% if is_not_needed %} · «не нужен»: {{ itp.empty.not_needed_by.display_name if itp.empty.not_needed_by else '' }}, {{ (itp.empty.not_needed_at|dt)[:10] }}{% endif %}</span></div></div>
+  <div class="itp-act">
+    {% if can_not_needed %}<form method="post" action="{{ url_for('itp.set_not_needed', itp_id=itp.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if is_not_needed %}<input type="hidden" name="undo" value="1"><button class="lc-undo">ITP всё-таки нужен</button>
+      {% else %}<button class="btn sec" onclick="return confirm('ITP не нужен? Маршрутки будут работать без цепочки ITP и журнала WPS.')">ITP не нужен</button>{% endif %}</form>
+    {% if not is_not_needed %}{% set asked = itp.mails|selectattr('kind', 'equalto', 'empty')|first %}
+      {% if asked %}<span class="chip s-i">маркетинг получил письмо «заполнить заказ» {{ (asked.created_at|dt)[:10] }}</span>
+      {% else %}<form method="post" action="{{ url_for('itp.request_fill', itp_id=itp.id) }}" class="inl">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn">Сообщить маркетингу — заполнить заказ</button></form>{% endif %}{% endif %}{% endif %}
+  </div>
+  {% if not is_not_needed %}<p class="mu sm">Руководитель технологического отдела вносит в «Данные заказа» то, что знает; «Сообщить маркетингу» — маркетинг сразу получит письмо заполнить остальное (за сутки без решения — письмо уйдёт само); «ITP не нужен» — ITP заказа деактивируется.</p>{% endif %}
+</section>
+{% endif %}
+<section class="ocard{{ ' st-act' if acts|trim }}{{ ' st-idle' if itp.closed_at }} itp-todo">
+  <div class="ocard-top"><div class="ocard-name"><b>Что мне сделать</b>
+    {% if next_action %}<span class="chip s-p">заказ сейчас: {{ next_action }}</span>{% else %}<span class="chip s-d">цепочка пройдена</span>{% endif %}</div>
+    {% if rare|trim %}<details class="more"><summary class="fl" title="Редкие действия">⋯ Ещё</summary><div class="more-menu">{{ rare }}</div></details>{% endif %}
+  </div>
+  {% if acts|trim %}<div class="itp-act">{{ acts }}</div>{% endif %}
+  {% if decisions %}{# 25.11.2026: журнала в меню у конструктора нет — решение по несоответствию ОТК здесь #}
+  <p><span class="chip s-l">нужно решение {{ 'конструктора' if current_user.role == 'design' else 'технолога' }}: {{ decisions|length }}</span> ОТК не принял:
+    {% for e in decisions %}<a class="lnk" href="{{ url_for('otk.journal', project=e.component.product.project_id) }}#j-{{ e.id }}">{{ e.component.code }}</a>{{ ', ' if not loop.last }}{% endfor %}
+    <span class="mu sm">— откройте позицию в журнале и запишите решение.</span></p>
+  {% endif %}
+  {% if oadd %}{# 25.11.2026: изделия не по цепочке — ждут «Добавить в заказ» #}
+  <div class="oadd">{% for req, may in oadd %}{% set pp = req.project %}
+    <div class="ocard-body"><span class="chip s-p">ждёт «Добавить в заказ»</span>
+      <a href="{{ url_for('bom.view', project_id=pp.id) if req.kind == 'bom' else url_for('main.project', project_id=pp.id) }}"><b>{{ pp.number }}</b></a>
+      <span class="mu sm">{{ 'BOM' if req.kind == 'bom' else 'маршрутная карта' }} · {{ req.requested_by.display_name if req.requested_by else '' }}, {{ (req.requested_at|dt)[:16] }}</span>
+      {% if may %}
+      <form method="post" action="{{ url_for('oadd.decide', project_id=pp.id) }}" class="inl">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+        {% if not is_not_needed %}<label class="chk sm" title="ITP заказу не нужен"><input type="checkbox" name="itp_skip" value="1"> ITP не нужен</label>{% endif %}
+        {% if not itp.wps_skip %}<label class="chk sm" title="Бригада видит сборки без журнала WPS"><input type="checkbox" name="wps_skip" value="1"> WPS не нужен</label>{% endif %}
+        {% if current_user.role == 'techhead' and not itp.member('pm') %}<label class="chk sm" title="У заказа нет руководителя проекта — им станете вы"><input type="checkbox" name="pm_self" value="1"> руководитель проекта — я</label>{% endif %}
+        {% if not itp.member('design') and itp.handed_to != 'design' %}<select name="design" aria-label="Конструктор" title="Что с чертежами заказа">
+          <option value="">конструктор — как в изделии</option><option value="need">нужна проработка конструктора</option>
+          <option value="none">без проработки конструктора</option>
+          {% if current_user.role == 'techhead' %}<option value="self">конструктор — я (без проработки)</option>{% endif %}</select>{% endif %}
+        <button class="btn bsm" name="decision" value="add">Добавить в заказ</button>
+        <button class="lc-undo" name="decision" value="reject" onclick="return confirm('Отклонить добавление {{ pp.number }} в заказ?')">отклонить</button>
+      </form>
+      {% else %}<span class="mu sm">решает руководитель проекта заказа (нет его — маркетинг); через {{ oadd_days }} дн. — и руководитель технологического отдела</span>{% endif %}
+    </div>{% endfor %}</div>
+  {% endif %}
+  {% if not acts|trim and not decisions and not oadd %}<p class="mu">По этому заказу от вас сейчас ничего не нужно.</p>{% endif %}
+  {% if itp.wps_skip %}<p class="mu sm"><span class="chip s-w">WPS не нужен</span> отметил(а) {{ itp.wps_skip.by.display_name if itp.wps_skip.by else '' }} — бригада видит сборки без журнала WPS.</p>{% endif %}
+  {% if not is_empty and is_not_needed %}<p class="mu sm"><span class="chip s-w">ITP не нужен</span> отметил(а) {{ itp.skip.by.display_name if itp.skip and itp.skip.by else '' }} — журнал WPS для бригады не требуется.</p>{% endif %}
+</section>
+{% if qc is defined %}{# 25.11.2026: контроль качества по заказу — свёрнуто; только просмотр, действия — в модулях #}
+{% set nq = qc|sum(attribute='n_open') %}{% set nc = qc|map(attribute='ncs')|map('length')|sum %}{% set nctl = qc|map(attribute='ctrl')|map('length')|sum %}
+<details class="box bfold wide" id="order-qc"><summary><b>Контроль качества</b><span class="mu">журнал предъявления, производственный контроль и контроль швов NDT по изделиям заказа</span>
+  {% if nq %}<span class="chip s-p">не закрыто проверок: {{ nq }}</span>{% endif %}{% if nctl %}<span class="chip s-p">ждут контроля: {{ nctl }}</span>{% endif %}{% if nc %}<span class="chip s-l">несоответствий: {{ nc }}</span>{% endif %}</summary>
+  {% for q in qc %}{# каждое изделие и каждая часть — свои свёрнутые блоки (25.11.2026) #}
+  <details class="jr jblock qc-ord"><summary><b>{{ q.p.number }}</b> <span class="mu sm">{% for pr in q.p.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+    {% if q.done %}<span class="chip">завершено</span>{% endif %}{% if q.ctrl %}<span class="chip s-p">ждут контроля: {{ q.ctrl|length }}</span>{% endif %}{% if q.ncs %}<span class="chip s-l">несоответствий: {{ q.ncs|length }}</span>{% endif %}</summary>
+    {# 25.11.2026: «Приёмка ОТК не нужна» (транспортные ложементы и т. п.) — причина обязательна #}
+    {% if q.otk_skip %}<div class="jr-in sm"><span class="chip s-w">приёмка ОТК не нужна</span> {{ q.otk_skip.reason }} · {{ q.otk_skip.by.display_name if q.otk_skip.by else '' }}, {{ (q.otk_skip.at|dt)[:10] }}
+      {% if q.can_otk_skip %}<form method="post" action="{{ url_for('otkskip.toggle', project_id=q.p.id) }}" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ request.full_path }}"><input type="hidden" name="undo" value="1"><button class="lc-undo">Приёмка ОТК нужна — включить</button></form>{% endif %}</div>
+    {% elif q.can_otk_skip %}<div class="jr-in sm"><form method="post" action="{{ url_for('otkskip.toggle', project_id=q.p.id) }}" class="inl"
+          onsubmit="return confirm('{{ q.p.number }}: приёмка ОТК не нужна — все проверки ОТК изделия закроются. Продолжить?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+      <input type="text" name="reason" maxlength="300" required placeholder="почему (например: транспортные ложементы)" aria-label="Причина">
+      <button class="btn sec bsm">Приёмка ОТК не нужна</button></form></div>{% endif %}
+    {# 25.11.2026: «Контроль сварки (VT) не нужен» — сварка не ждёт сварочного контролёра #}
+    {% if q.p.vt_skip %}<div class="jr-in sm"><span class="chip s-w">контроль сварки (VT) не нужен</span> {{ q.p.vt_skip.reason }} · {{ q.p.vt_skip.by.display_name if q.p.vt_skip.by else '' }}, {{ (q.p.vt_skip.at|dt)[:10] }}
+      {% if q.can_otk_skip %}<form method="post" action="{{ url_for('otkskip.vt_toggle', project_id=q.p.id) }}" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ request.full_path }}"><input type="hidden" name="undo" value="1"><button class="lc-undo">Контроль сварки (VT) нужен — включить</button></form>{% endif %}</div>
+    {% elif q.can_otk_skip %}<div class="jr-in sm"><form method="post" action="{{ url_for('otkskip.vt_toggle', project_id=q.p.id) }}" class="inl"
+          onsubmit="return confirm('{{ q.p.number }}: контроль сварки (VT) сварочным контролёром не нужен?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+      <input type="text" name="reason" maxlength="300" required placeholder="почему (например: ложементы, без ответственных швов)" aria-label="Причина">
+      <button class="btn sec bsm">Контроль сварки (VT) не нужен</button></form></div>{% endif %}
+    <details class="jr"><summary><b>Журнал предъявления</b> <span class="mu sm">позиций: {{ q.rows|length }}</span>
+      {% if qc_links[0] %}<a class="lnk sm" href="{{ url_for('otk.journal', project=q.p.id) }}" onclick="event.stopPropagation()">открыть журнал</a>{% endif %}</summary>
+    {% if q.rows %}<div class="tw"><table class="vkt"><thead><tr><th>Позиция</th><th>Проверки</th><th>Итог</th><th>Плановая дата проверки</th></tr></thead><tbody>
+    {% for r in q.rows %}<tr><td><b>{{ r.e.component.code }}</b><div class="mu sm">{{ r.e.component.name }}</div></td>
+      <td>{% for label, st, cls in r.checks %}<div class="sm">{{ label }} — <span class="chip {{ cls }}">{{ st }}</span></div>{% endfor %}</td>
+      <td class="sm">{{ r.e.status_label }}</td>
+      <td class="sm">{% if q.can_plan and r.e.status != 'done' %}
+        <form method="post" action="{{ url_for('otk.plan', entry_id=r.e.id) }}" class="inl">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+          <input type="date" name="plan_date" value="{{ r.e.plan_date or '' }}" aria-label="Плановая дата {{ r.e.component.code }}"> <button class="btn bsm">OK</button></form>
+        {% else %}{{ r.e.plan_text or '' }}{% endif %}</td></tr>{% endfor %}
+    </tbody></table></div>{% else %}<div class="jr-in mu sm">Предъявлений нет.</div>{% endif %}
+    </details>
+    <details class="jr"><summary><b>Производственный контроль</b>
+      {% if qc_links[1] %}<a class="lnk sm" href="{{ url_for('pc.index', project=q.p.id, t='overview') }}" onclick="event.stopPropagation()">открыть</a>{% endif %}</summary>
+    <div class="jr-in">
+    {% if q.ctrl or q.ncs %}
+      {% for o in q.ctrl %}<div class="sm"><span class="chip s-p">ждёт контроля</span> {{ o.component.code }} — {{ o.code_raw }}</div>{% endfor %}
+      {% for n in q.ncs %}<div class="sm"><span class="chip s-l">несоответствие</span> {{ n.category.name if n.category else '' }}{% if n.component %} · {{ n.component.code }}{% endif %} — {{ n.description }}</div>{% endfor %}
+    {% elif q.done %}<span class="chip s-d">✓ всё проверено</span> <span class="mu sm">изделие завершено — контроль по нему закрыт.</span>
+    {% else %}<span class="chip s-d">✓ всё в порядке</span> <span class="mu sm">сейчас ничего не ждёт проверки, открытых несоответствий нет.</span>{% endif %}
+    </div>
+    </details>
+    {% set nd = q.ndt %}{# 25.11.2026: контроль швов NDT — как в модуле NDT #}
+    <details class="jr"><summary><b>Контроль швов NDT</b>
+      {% if nd.file %}{% if nd.problems %}<span class="chip s-l">не сходится с маршрутом: {{ nd.problems }}</span>{% else %}<span class="chip s-d">сверено: {{ nd.ok }} из {{ nd.checks }}</span>{% endif %}
+      {% elif nd.skip %}<span class="chip">NDT не нужен</span>{% else %}<span class="chip s-p">файла NDT нет</span>{% endif %}
+      {% if qc_links[2] %}<a class="lnk sm" href="{{ url_for('itp.view', itp_id=itp.id, tab='ndt') }}" onclick="event.stopPropagation()">открыть вкладку NDT</a>{% endif %}</summary>
+    <div class="jr-in sm">{% if nd.file %}Файл NDT загружен. Проверок по маршруту: {{ nd.checks }}, сходится: {{ nd.ok }}{% if nd.problems %}, <b>не сходится: {{ nd.problems }}</b> — откройте и проверьте{% endif %}.
+      {% elif nd.skip %}Отмечено «NDT не нужен».{% else %}Файл NDT ещё не загружен — загрузка во вкладке «NDT».{% endif %}
+      {% if nd.can_skip %}{# 25.11.2026, pict 47: руководитель проекта решает «NDT не нужен» прямо здесь #}
+      <form method="post" action="{{ url_for('ndt.skip', project_id=q.p.id) }}" class="inl"{% if not nd.skip %} onsubmit="return confirm('{{ q.p.number }}: контроль швов по NDT не нужен?')"{% endif %}>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+        {% if nd.skip %}<input type="hidden" name="undo" value="1"><button class="lc-undo">NDT нужен — включить</button>
+        {% else %}<button class="btn sec bsm">NDT не нужен</button>{% endif %}</form>{% endif %}</div>
+    </details>
+  </details>
+  {% endfor %}
+</details>
+{% endif %}
+<details class="box bfold wide itp-more-info"><summary><b>Ход заказа и данные</b><span class="mu">договор, руководитель проекта, шаги цепочки, ITP</span></summary>
+<div class="pll-facts itp-facts">
+  <span><i>Заказчик</i><b>{{ itp.customer or '—' }}</b></span>
+  <span><i>PO / № договора</i><b>{{ (order.po if order and order.po else '—') }}{{ ' · ' ~ order.contract_no if order and order.contract_no }}</b></span>
+  <span><i>Поставка по договору</i><b>{{ order.contract_date.strftime('%d.%m.%Y') if order and order.contract_date else '—' }}</b></span>
+  <span><i>Отделка (сторонняя)</i><b>{% if itp.finish and (itp.finish.paint or itp.finish.galv) %}{{ 'покраска' if itp.finish.paint }}{{ ' + ' if itp.finish.paint and itp.finish.galv }}{{ 'цинкование' if itp.finish.galv }}{% else %}нет{% endif %}</b></span>
+  <span><i>Руководитель проекта</i><b>{{ itp.member('pm').user.display_name if itp.member('pm') else '—' }}</b></span>
+  <span><i>Изделий</i><b>{{ routes|length }}</b></span>
+  {% if prog %}<span><i>Progress report</i><b>{{ '%.0f'|format(prog.t_act * 100) }}% · {{ prog.status }}</b></span>{% endif %}
+</div>
+<ol class="sh-steps itp-steps">
+  {% for title, ok, cur, note in steps %}<li class="{{ 'ok' if ok else ('cur' if cur else '') }}"><b>{{ title }}</b><span class="mu sm">{{ note }}</span></li>{% endfor %}
+</ol>
+{% if c.total %}<div class="pll-facts itp-facts">
+  <span><i>Пункты ITP</i><b>{{ c.total }}</b></span>
+  <span><i>Выполнение</i><b>{{ c.pct }}%</b></span>
+  <span><i>Принято</i><b>{{ c.ok }}</b></span>
+  <span><i>NCR</i><b>{{ c.ncr }}</b></span>
+  <span><i>Открытые H покупателя</i><b>{{ c.h }}</b></span>
+  <span><i>Открытые W покупателя</i><b>{{ c.w }}</b></span>
+</div>{% endif %}
+</details>
+{% if can_order %}
+<details class="box bfold wide"{{ ' open' if is_empty and not (order and order.po) }}><summary><b>Данные заказа</b><span class="mu">заказчик, PO, договор, поставка, лист Progress report</span></summary>
+  <form method="post" action="{{ url_for('itp.save_head', itp_id=itp.id) }}" class="itp-head-f">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="pll-q"><span class="pll-lb">Оборудование / изделие</span><input type="text" name="title" value="{{ itp.title }}" maxlength="300"></label>
+    <label class="pll-q"><span class="pll-lb">Заказчик</span><input type="text" name="customer" value="{{ itp.customer }}" maxlength="200"></label>
+    <label class="pll-q"><span class="pll-lb">№ PO заказчика</span><input type="text" name="po" value="{{ order.po if order else '' }}" maxlength="80"></label>
+    <label class="pll-q"><span class="pll-lb">№ договора</span><input type="text" name="contract_no" value="{{ order.contract_no if order else '' }}" maxlength="80"></label>
+    <label class="pll-q"><span class="pll-lb">Поставка по договору</span><input type="date" name="contract_date" value="{{ order.contract_date.isoformat() if order and order.contract_date else '' }}"></label>
+    <label class="pll-q"><span class="pll-lb">Лист Progress report</span><select name="cust_kind">{% for k, t in customers %}<option value="{{ k }}"{{ ' selected' if itp.cust_kind == k }}>{{ t }}</option>{% endfor %}</select></label>
+    <input type="hidden" name="finish_form" value="1">
+    <label class="pll-q"><span class="pll-lb">Покраска по договору <span class="mu">— сторонняя</span></span><select name="paint"><option value="0">нет</option><option value="1"{{ ' selected' if itp.finish and itp.finish.paint }}>да</option></select></label>
+    <label class="pll-q"><span class="pll-lb">Горячее цинкование</span><select name="galv"><option value="0">нет</option><option value="1"{{ ' selected' if itp.finish and itp.finish.galv }}>да</option></select></label>
+    <button class="btn">Сохранить</button>
+  </form>
+  {% if can_compose %}<form method="post" action="{{ url_for('itp.close', itp_id=itp.id) }}" class="inl" style="margin-top:8px">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if itp.closed_at %}<input type="hidden" name="undo" value="1"><button class="lc-undo">вернуть заказ в работу</button>
+    {% else %}<button class="lc-undo" onclick="return confirm('{{ ('Закрыть заказ ' ~ itp.number ~ ' кнопкой? Не отгружены: ' ~ unshipped|join(', ') ~ ' — они уйдут в архив без отметки «Отгружено», с пометкой, кто закрыл.') if unshipped else ('Закрыть заказ ' ~ itp.number ~ ' (в архив)? Все изделия отгружены.') }}')">закрыть заказ (в архив)</button>{% endif %}
+  </form>{% endif %}
+  {% if can_delete %}<form method="post" action="{{ url_for('itp.delete', itp_id=itp.id) }}" class="inl" style="margin-left:14px"
+        onsubmit="return confirm('Удалить заказ {{ itp.number }}? ITP, команда и письма удалятся. Маршрутные карты и BOM ({{ routes|length }}) сохранятся и будут привязаны к заказу с тем же номером или к новому пустому заказу.')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="lc-undo">удалить заказ (создан ошибочно)</button></form>{% endif %}
+</details>
+{% endif %}
+
+{% elif tab == 'team' %}
+{# ---------------- команда ---------------- #}
+{% for r in team %}
+<section class="ocard{{ ' st-act' if not r.m and (r.can or r.self) }}">
+  <div class="ocard-top">
+    <div class="ocard-name"><b>{{ r.title }}</b>{% if r.key in ('design', 'tech') %} <span class="mu sm">по умолчанию для новых изделий</span>{% endif %}
+      {% if r.m %}<span class="oname">{{ r.m.user.display_name }}</span><span class="mu">назначил(а) {{ r.m.assigned_by.display_name if r.m.assigned_by else '' }}, {{ (r.m.assigned_at|dt)[:10] }}</span>
+      {% else %}<span class="chip s-w">не назначен</span>{% endif %}
+    </div>
+    <div class="itp-act">
+      {% if r.self %}<form method="post" action="{{ url_for('itp.team', itp_id=itp.id) }}" class="inl">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="{{ r.key }}"><input type="hidden" name="self" value="1">
+        <button class="btn">{{ 'Назначить себя руководителем проекта' if r.key == 'pm' else 'Записать себя' }}</button></form>{% endif %}
+      {% if r.can %}<form method="post" action="{{ url_for('itp.team', itp_id=itp.id) }}" class="inl">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="{{ r.key }}">
+        <select name="user_id" aria-label="{{ r.title }}" onchange="this.form.submit()">
+          <option value="">{{ 'Заменить…' if r.m else 'Выбрать…' }}</option>
+          {% for u in r.choices %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}
+        </select></form>{% endif %}
+      {% if r.m and (r.can or r.drop) %}<form method="post" action="{{ url_for('itp.team', itp_id=itp.id) }}" class="inl" onsubmit="return confirm('Снять {{ r.m.user.display_name }}?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="{{ r.key }}"><input type="hidden" name="remove" value="1">
+        <button class="lc-undo">снять</button></form>{% endif %}
+    </div>
+  </div>
+</section>
+{% endfor %}
+{# команда по изделиям: конструктор, технолог, инженер по сварке — у каждого изделия свои (24.11.2026) #}
+<h2>Команда изделий</h2>
+{% if routes %}<div class="tw"><table class="lz sheet">
+  <thead><tr><th>Изделие</th><th>Конструктор</th><th>Технолог</th><th>Инженер по сварке</th><th>Координатор сварки</th></tr></thead>
+  <tbody>{% for r in routes %}<tr>
+    <td class="nowrap"><a href="{{ url_for('itp.view', itp_id=itp.id, tab='routes', _anchor='rt-' ~ r.p.id) }}"><b>{{ r.p.number }}</b></a> <span class="mu">{{ r.pr.name if r.pr else '' }}</span></td>
+    <td>{{ r.designer.display_name if r.designer else '—' }}</td><td>{{ r.tech.display_name if r.tech else '—' }}</td>
+    <td>{% if r.svar %}{{ r.svar.user.display_name }}{% elif itp.wps_skip %}<span class="chip s-w">WPS не нужен</span>{% else %}<span class="chip s-p">не записан</span>{% endif %}</td>
+    <td>{{ r.coord.user.display_name if r.coord else '—' }}</td></tr>{% endfor %}</tbody>
+</table></div>
+<p class="mu sm">Назначить или сменить — на вкладке «Изделия» в карточке изделия.</p>
+{% else %}<div class="tw"><div class="empty">Изделий в заказе пока нет — команда изделий появится после загрузки.</div></div>{% endif %}
+<p class="mu sm">Создал ITP: {{ itp.created_by.display_name if itp.created_by else '—' }}{% if itp.handed_by %} · чертежи передал(а): {{ itp.handed_by.display_name }}{% endif %}</p>
+
+{% elif tab == 'regs' %}
+{# ---------------- документы и расчёты заказа: из реестров «Рабочего пространства» по полю «Проекты» ---------------- #}
+<p class="mu sm">Записи реестров, где в поле «Проекты» указан заказ {{ itp.number }} или его изделие. Расчёт можно завести и до заказа (КП) — впишите номер заказа, когда он появится.</p>
+{% for key, title, add in (('documents', 'Документы', 'Документ'), ('calcs', 'Расчёты', 'Расчёт')) %}
+<h2>{{ title }} <span class="mu sm">{{ regs[key]|length }}</span> <a class="btn sec bsm" href="{{ url_for('ws.reg_list', key=key, new=1, project=itp.number, _anchor='ws-form') }}">＋ {{ add }}</a></h2>
+{% for o in regs[key] %}
+<section class="ocard"><div class="ocard-top"><div class="ocard-name">
+  <a href="{{ url_for('ws.reg_list', key=key, edit=o.id) }}"><b>{{ o.name }}</b></a>
+  <span class="mu">{{ o.doc_type if key == 'documents' else o.calc_type }}</span><span class="chip s-i">{{ o.projects }}</span>
+  {% if key == 'documents' and o.status %}<span class="chip s-w">{{ o.status }}</span>{% endif %}
+  {% if key == 'calcs' and (o.plan_cost or o.fact_cost) %}<span class="mu sm">план {{ '%.0f'|format(o.plan_cost or 0) }} · факт {{ '%.0f'|format(o.fact_cost or 0) }}</span>{% endif %}
+</div></div></section>
+{% else %}<div class="tw"><div class="empty">{{ title }} по заказу нет.</div></div>{% endfor %}
+{% endfor %}
+
+{% elif tab == 'risks' %}
+{# ---------------- риски заказа (24.11.2026): шаблон при открытии + автоматические + свои ---------------- #}
+<div class="ord-head"><span class="mu">риски заказа и его изделий; «Оценить» — типовой список при открытии заказа: поставьте вероятность и влияние или закройте</span>
+  <a class="btn sec bsm" href="{{ url_for('ws.risks', new=1, order=itp.id) }}">＋ Риск</a>
+  <a class="fl" href="{{ url_for('ws.risks', order=itp.id, f='all') }}">в реестре рисков</a></div>
+{% for r in risks %}
+<section class="ocard{{ ' st-late' if r.is_open and r.level[0] == 'crit' }}{{ ' st-act' if r.status == 'assess' }}{{ ' st-idle' if not r.is_open }}">
+  <div class="ocard-top"><div class="ocard-name"><a href="{{ url_for('ws.risks', edit=r.id) }}"><b>{{ r.title }}</b></a>
+    {% if r.project %}<span class="chip s-i">{{ r.project.number }}</span>{% endif %}
+    <span class="mu">{{ r.category }}</span>
+    {% if r.status == 'assess' %}<span class="chip s-p">оценить</span>{% elif r.is_open %}<span class="chip {{ 's-l' if r.level[0] == 'crit' else 's-w' }}">{{ r.score }} · {{ r.level[1] }}</span>{% else %}<span class="chip s-w">закрыт</span>{% endif %}
+    {% if r.auto %}<span class="chip s-i" title="Заведён программой по данным базы">авто</span>{% endif %}</div>
+    <span class="mu sm">{{ r.owner.display_name if r.owner else 'ответственный не назначен' }}</span></div>
+</section>
+{% else %}<div class="tw"><div class="empty">Рисков по заказу нет.</div></div>{% endfor %}
+
+{% elif tab == 'routes' %}
+{# ---------------- изделия заказа ---------------- #}
+{% if attachable %}<form method="post" action="{{ url_for('itp.attach', itp_id=itp.id) }}" class="lg-f" style="margin-bottom:10px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <select name="project_id" aria-label="Изделие без заказа"><option value="">Привязать изделие к заказу…</option>
+    {% for x in attachable %}<option value="{{ x.id }}">{{ x.number }} · {{ x.products[0].name or x.products[0].code }}{{ ' (шаблон заказа ' ~ x.itp_link.itp.number ~ ')' if x.itp_link else ' (без заказа)' }}</option>{% endfor %}</select>
+  <button class="btn sec">Привязать изделие</button></form>{% endif %}
+{% for r in routes %}{% set p = r.p %}
+<section class="ocard{{ ' st-act' if r.launched and r.brigade and not r.wps }}" id="rt-{{ p.id }}">
+  <div class="ocard-top">
+    <div class="ocard-name"><a href="{{ url_for('main.project', project_id=p.id) }}"><b>{{ p.number }}</b></a>
+      <span class="oname">{{ (r.pr.name or r.pr.code) if r.pr else '' }}</span>
+      {% if not p.release %}<span class="chip s-p">чертежи не выданы в производство</span>
+      {% elif r.launched %}<span class="chip s-i">заготовка запущена</span>{% else %}<span class="chip s-w">заготовка не запущена</span>{% endif %}
+      {% if p.bom %}<span class="chip s-w">BOM</span>{% endif %}
+      {% if r.wps %}<span class="chip s-d" title="{{ r.wps.by.display_name if r.wps.by else '' }}, {{ r.wps.at|dt }}">✓ журнал WPS готов</span>
+      {% else %}<span class="chip {{ 's-p' if r.launched and r.brigade else 's-w' }}">журнал WPS не готов — бригада не видит сборки</span>{% endif %}
+    </div>
+    <div class="itp-act">
+      {% if can_wps_module %}<a class="btn sec bsm" href="{{ url_for('wps.view', project_id=p.id) }}">Журнал WPS{{ ' ✓' if r.wps_files }}</a>{% endif %}
+      {% if can_wps %}<form method="post" action="{{ url_for('itp.wps_ready', itp_id=itp.id, project_id=p.id) }}" class="inl">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if r.wps %}<input type="hidden" name="undo" value="1"><button class="lc-undo" onclick="return confirm('Снять «Журнал WPS готов»? Бригада перестанет видеть сборки.')">снять «WPS готов»</button>
+        {% else %}<button class="btn bsm">Журнал WPS готов</button>{% endif %}</form>{% endif %}
+    </div>
+  </div>
+  <div class="ocard-body itp-brig">
+    <span class="pl-lab">Бригада</span>
+    {% for u in r.brigade %}<span class="chip s-i">{{ u.display_name }}
+      {% if can_brigade %}<form method="post" action="{{ url_for('itp.brigade', itp_id=itp.id, project_id=p.id) }}" class="inl">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="remove" value="{{ u.id }}"><button class="lc-undo" title="Убрать">×</button></form>{% endif %}</span>
+    {% else %}<span class="chip s-w">не назначена</span>{% endfor %}
+    {% if can_brigade %}<form method="post" action="{{ url_for('itp.brigade', itp_id=itp.id, project_id=p.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <select name="add" aria-label="Добавить в бригаду" onchange="this.form.submit()"><option value="">＋ в бригаду…</option>
+        {% for u in fitters if u not in r.brigade %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select></form>{% endif %}
+  </div>
+  <p class="mu sm">Привязано к заказу: <span class="chip {{ 's-i' if r.how[0] == 'автоматически' else 's-w' }}">{{ r.how[0] }}</span> {{ r.how[1] }}
+    {% if r.lk %}· {{ r.lk.linked_by.display_name if r.lk.linked_by else 'система' }}, {{ r.lk.linked_at|dt }}{% endif %}</p>
+  <div class="ocard-body itp-brig">
+    <span class="pl-lab">Команда изделия</span>
+    <span class="mu sm">конструктор: <b>{{ r.designer.display_name if r.designer else '—' }}</b></span>
+    {% if r.designers %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="design">
+      <select name="user_id" onchange="this.form.submit()" aria-label="Конструктор изделия {{ p.number }}"><option value="">{{ 'сменить' if r.designer else 'назначить' }} конструктора…</option>
+        {% for u in r.designers %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select></form>{% endif %}
+    <span class="mu sm">технолог: <b>{{ r.tech.display_name if r.tech else '—' }}</b></span>
+    {% if r.techs %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="tech">
+      <select name="user_id" onchange="this.form.submit()" aria-label="Технолог изделия {{ p.number }}"><option value="">сменить технолога…</option>
+        {% for u in r.techs %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select></form>{% endif %}
+    <span class="mu sm">инженер по сварке: <b>{{ r.svar.user.display_name if r.svar else 'не записан' }}</b></span>
+    {% if r.svar_self %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="svar">
+      <button class="btn sec bsm">Записать себя на изделие</button></form>{% endif %}
+    {% if r.svar_drop %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="svar"><input type="hidden" name="remove" value="1">
+      <button class="lc-undo">снять</button></form>{% endif %}
+    {% if r.svar_people %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="svar">
+      <select name="user_id" onchange="this.form.submit()" aria-label="Инженер по сварке изделия {{ p.number }}"><option value="">{{ 'сменить' if r.svar else 'назначить' }} инженера по сварке…</option>
+        {% for u in r.svar_people %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select></form>{% endif %}
+    {# координатор сварки — необязательно (25.11.2026) #}
+    <span class="mu sm">координатор сварки: <b>{{ r.coord.user.display_name if r.coord else '—' }}</b></span>
+    {% if r.coord_self %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="svarc">
+      <button class="btn sec bsm">Записать себя координатором</button></form>{% endif %}
+    {% if r.coord_drop %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="svarc"><input type="hidden" name="remove" value="1">
+      <button class="lc-undo">снять</button></form>{% endif %}
+    {% if r.svar_people %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="svarc">
+      <select name="user_id" onchange="this.form.submit()" aria-label="Координатор сварки изделия {{ p.number }}"><option value="">{{ 'сменить' if r.coord else 'назначить' }} координатора…</option>
+        {% for u in r.svar_people %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select></form>{% endif %}
+  </div>
+</section>
+{% else %}
+<div class="tw"><div class="empty">В заказе пока нет изделий. Они появятся, когда технолог загрузит маршрутную карту или BOM с этим № заказа (дроби 26120/01, /02…){% if attachable %}, или привяжите уже загруженное изделие списком выше{% endif %}.</div></div>
+{% endfor %}
+
+{% elif tab == 'dates' %}
+{# ---------------- плановые даты изделий ---------------- #}
+{% if order and order.contract_date %}<p class="mu sm">Поставка по договору: <b>{{ order.contract_date.strftime('%d.%m.%Y') }}</b></p>{% endif %}
+{% if dates %}<div class="tw scroll"><table class="lz sheet">
+  <thead><tr><th>Изделие</th>{% for k, label in milestones %}<th>{{ label }}</th>{% endfor %}{% if edit_dates %}<th></th>{% endif %}</tr></thead>
+  <tbody>{% for d in dates %}<tr><td class="nowrap"><b>{{ d.p.number }}</b>
+    {% if edit_dates %}<form id="pd-{{ d.p.id }}" method="post" action="{{ url_for('plan.save', project_id=d.p.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}"></form>{% endif %}</td>
+    {% for k, label in milestones %}{% set pl = d.plans.get(k) %}{% set f = d.facts.get(k) %}
+    <td class="nowrap">{% if edit_dates %}{# 25.11.2026: дату ставят прямо здесь (руководитель проекта, маркетинг) #}
+      <input type="{{ 'hidden' if f == 'na' else 'date' }}" form="pd-{{ d.p.id }}" name="{{ k }}" value="{{ pl.plan_date.isoformat() if pl else '' }}" aria-label="{{ label }} {{ d.p.number }}">{% endif %}
+      {% if f == 'na' %}<span class="mu">—</span>{% else %}{% if not edit_dates %}{{ pl.plan_date.strftime('%d.%m.%Y') if pl else '' }}{% if not pl %}<span class="chip s-p">нет даты</span>{% endif %}{% endif %}
+      {% if f and f != 'na' %}<br><span class="chip s-d">{{ f.strftime('%d.%m.%Y') if f is not sameas true else 'выполнено' }}</span>{% endif %}
+      {% if k in ('paint', 'galv') and f != 'na' and can_stage %}<form method="post" action="{{ url_for('plan.stage_done', project_id=d.p.id, key=k) }}" class="inl">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+        {% if f %}<input type="hidden" name="undo" value="1"><button class="lc-undo">снять</button>{% else %}<button class="btn sec bsm">выполнено</button>{% endif %}</form>{% endif %}{% endif %}</td>{% endfor %}
+    {% if edit_dates %}<td><button class="btn bsm" form="pd-{{ d.p.id }}">Сохранить</button></td>{% endif %}</tr>{% endfor %}</tbody>
+</table></div>
+{% if edit_dates %}<p class="mu sm">Поставьте даты и нажмите «Сохранить» в строке изделия; пустое поле — дата снимается. Зелёным — факт по отметкам.</p>
+{% elif can_plan %}<p class="mu sm">Даты ставят руководитель проекта и маркетинг; зелёным — факт по отметкам.</p>{% endif %}
+{% else %}<div class="tw"><div class="empty">Изделий в заказе пока нет — плановые даты появятся после загрузки маршрутных карт.</div></div>{% endif %}
+
+{% elif tab == 'progress' %}
+{# ---------------- Progress report ---------------- #}
+{% if prog %}{% set rag_chip = {'RED': 's-l', 'AMBER': 's-p', 'GREEN': 's-d', 'DONE': 's-d'} %}
+<section class="ocard{{ ' st-late' if prog.status == 'RED' }}{{ ' st-act' if prog.status == 'AMBER' }}">
+  <div class="ocard-top"><div class="ocard-name"><b>Весь заказ</b><span class="chip {{ rag_chip.get(prog.status, 's-w') }}">{{ prog.status }}</span><span class="mu">{{ prog.cust }}</span></div>
+    <a class="btn sec bsm" href="{{ url_for('prg.view', itp_id=itp.id, lang='ru') }}">Открыть отчёт (EN / RU / ET, Excel)</a></div>
+  <div class="pll-facts itp-facts"><span><i>Факт</i><b>{{ '%.1f'|format(prog.t_act * 100) }}%</b></span><span><i>План</i><b>{{ '%.1f'|format(prog.t_plan * 100) }}%</b></span>
+    <span><i>Отклонение</i><b>{{ '%+.1f'|format((prog.t_act - prog.t_plan) * 100) }} п.п.</b></span><span><i>Поставка к контракту, дн.</i><b>{{ '%+d'|format(prog.delay) if prog.delay is not none else '–' }}</b></span></div>
+</section>
+<h2>По изделиям</h2>
+<div class="tw"><table class="lz sheet"><thead><tr><th>Изделие</th><th>Описание</th><th>Вес в заказе</th><th>План</th><th>Факт</th><th>Поставка по контракту</th><th>Прогноз</th><th>Статус</th></tr></thead>
+  <tbody>{% for it in prog.pos %}<tr><td class="nowrap"><b>{{ it.id }}</b></td><td>{{ it.desc }}</td><td>{{ '%.0f%%'|format(it.wpo * 100) }}</td><td>{{ '%.1f'|format(it.plan * 100) }}%</td>
+    <td><b>{{ '%.1f'|format(it.act * 100) }}%</b></td><td>{{ it.contract.strftime('%d.%m.%Y') if it.contract else '–' }}</td><td>{{ it.fc.strftime('%d.%m.%Y') if it.fc else '–' }}</td>
+    <td><span class="chip {{ rag_chip.get(it.rag, 's-w') }}">{{ it.rag }}</span></td></tr>{% endfor %}</tbody></table></div>
+{% else %}<div class="tw"><div class="empty">Progress report появится, когда к заказу будут привязаны изделия.</div></div>{% endif %}
+
+{% elif tab == 'charts' %}{# 25.11.2026: «Диаграммы» по изделиям заказа — здесь же #}
+{% with ch_ep='itp.view', ch_args={'itp_id': itp.id, 'tab': 'charts'}, in_order=true, view=ch.view, views=ch.views,
+        rows=ch.rows, who=ch.who, done_mode=ch.done_mode, n_done=ch.n_done, n_mine=ch.n_mine, n_all=ch.n_all,
+        grp=ch.grp, crit=ch.crit, today=ch.today, milestones=ch.milestones, short=ch.short, pace_days=ch.pace_days,
+        g=ch.g, slips=ch.slips, slip_top=ch.slip_top %}{% include '_charts_body.html' %}{% endwith %}
+{% elif tab == 'ndt' %}{# 25.11.2026: NDT изделий заказа — здесь же; кнопки возвращают на эту вкладку #}
+{% set in_order = true %}
+{% for x in ndt_list %}
+<details class="jr jblock"{% if ndt_list|length == 1 or x.problems %} open{% endif %}><summary><b>{{ x.project.number }}</b>
+  <span class="mu sm">{% for pr in x.project.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+  {% if x.project.ndt_skip and not x.ndt %}<span class="chip">NDT не нужен</span>{% elif not x.ndt %}<span class="chip s-w">NDT не загружен</span>
+  {% elif x.problems %}<span class="chip s-l">нет контроля в маршруте: {{ x.problems }}</span>{% else %}<span class="chip s-d">✓ маршрут совпадает</span>{% endif %}</summary>
+  <div class="jr-in">
+  {% with project=x.project, ndt=x.ndt, rows=x.rows, groups=x.groups, meta=x.meta, can_upload=x.can_upload,
+          last_change=x.last_change, problems=x.problems, not_found=x.not_found %}{% include "_ndt_project.html" %}{% endwith %}
+  </div>
+</details>
+{% else %}<div class="tw"><div class="empty">Изделий заказа, которые вы видите, нет.</div></div>{% endfor %}
+{% elif tab == 'ship' %}{# 25.11.2026: отгрузка изделий заказа — здесь же, кнопки возвращают на эту вкладку #}
+{% for r in ship %}{% include '_ship_card.html' %}{% else %}<div class="tw"><div class="empty">Изделий к отгрузке пока нет — они появятся, когда изделие запущено в производство.</div></div>{% endfor %}
+{% elif tab == 'mail' %}
+{# ---------------- письма ---------------- #}
+<div class="tw"><table class="lz sheet">
+  <thead><tr><th>Когда</th><th>Письмо</th><th>Кому</th><th>Статус</th></tr></thead>
+  <tbody>{% for m in itp.mails|reverse %}<tr>
+    <td class="nowrap">{{ m.created_at|dt }}</td><td>{{ m.subject }}</td><td class="sm">{{ m.to_addr }}</td>
+    <td>{% if m.status == 'sent' %}<span class="chip s-d">отправлено</span>{% else %}<span class="chip s-l" title="{{ m.error }}">не отправлено</span>
+      <form method="post" action="{{ url_for('itp.mail_retry', itp_id=itp.id, mail_id=m.id) }}" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="lc-undo">повторить</button></form>{% endif %}</td>
+  </tr>{% else %}<tr><td colspan="4" class="empty">Писем пока не было.</td></tr>{% endfor %}</tbody>
+</table></div>
+
+{% elif is_not_needed %}
+{# ---------------- ITP деактивирован ---------------- #}
+<section class="ocard st-idle"><div class="ocard-top"><div class="ocard-name"><b>ITP не нужен — деактивирован</b>
+  <span class="mu">для заказа {{ itp.number }} план контроля не ведётся; журнал WPS бригаде не требуется</span></div>
+  {% if can_not_needed %}<form method="post" action="{{ url_for('itp.set_not_needed', itp_id=itp.id) }}" class="inl">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="undo" value="1"><button class="btn sec">ITP нужен — включить</button></form>{% endif %}</div></section>
+
+{% else %}
+{# ---------------- план контроля (редактор) ---------------- #}
+{# режим: один ITP на заказ или у каждого изделия свой — решает руководитель проекта (24.11.2026) #}
+<div class="itp-modebar">
+  <span class="mu sm">ITP:</span>
+  {% if can_mode %}<form method="post" action="{{ url_for('itp.itp_mode', itp_id=itp.id) }}" class="inl seg small">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="fl{{ ' on' if not per_product }}" name="mode" value="common"{% if per_product %} onclick="return confirm('Вернуть один ITP на весь заказ? ITP изделий сохранятся, но действовать будет ITP заказа.')"{% endif %}>один на заказ</button>
+    <button class="fl{{ ' on' if per_product }}" name="mode" value="product">у каждого изделия свой</button></form>
+  {% else %}<span class="chip s-i">{{ 'у каждого изделия свой' if per_product else 'один на весь заказ' }}</span>{% endif %}
+  {% if per_product %}{% if cur_p %}<span class="seg small">{% for p in itp.projects %}<a class="fl{{ ' on' if p.id == cur_p.id }}" href="{{ url_for('itp.view', itp_id=itp.id, tab='plan', p=p.id) }}">{{ p.number }}</a>{% endfor %}</span>
+    {% if not cur_p.own_itp %}<span class="mu sm">ITP изделия ещё не менялся — показан шаблон (ITP заказа)</span>{% endif %}
+  {% else %}<span class="chip s-w">изделий в заказе пока нет — ITP заказа станет шаблоном для каждого</span>{% endif %}{% endif %}
+</div>
+<div class="stat-pills hd-sticky itp-bar" id="itp-bar">
+  {% if can_compose and can_fill %}<span class="seg small" id="itp-mode"><button type="button" class="fl on" data-m="edit">✎ Составление</button><button type="button" class="fl" data-m="fill">✔ Выполнение</button></span>{% endif %}
+  <span class="seg small" id="itp-flt">
+    <button type="button" class="fl on" data-f="all">Все <span data-n="all"></span></button>
+    <button type="button" class="fl" data-f="open">Не закрыты <span data-n="open"></span></button>
+    <button type="button" class="fl" data-f="H">H покупателя <span data-n="H"></span></button>
+    <button type="button" class="fl" data-f="W">W покупателя <span data-n="W"></span></button>
+    <button type="button" class="fl" data-f="NCR">NCR <span data-n="NCR"></span></button>
+    <button type="button" class="fl" data-f="Q">Q-Docu <span data-n="Q"></span></button>
+  </span>
+  <input type="search" class="ofind" id="itp-q" placeholder="Поиск…" aria-label="Поиск по пунктам">
+  <div class="hd-save"><span class="mu" id="itp-save">{{ 'изменения сохраняются сами' if can_compose or can_fill else 'только просмотр' }}</span></div>
+</div>
+<div class="box st-late itp-conflict" id="itp-conflict" hidden>План изменил(а) <b></b> — пока вы его редактировали.
+  Ваши последние правки <b>не сохранены</b>, чтобы не затереть чужие. Обновите страницу (F5) и внесите их снова.
+  <a class="btn bsm" href="{{ request.full_path }}">Обновить</a></div>
+<div class="pll-facts itp-facts" id="itp-kpi"></div>
+<details class="box bfold wide"><summary><b>Данные проекта · Project data</b><span class="mu">шапка ITP</span></summary>
+  <div class="itp-pf" id="itp-pf"></div></details>
+<details class="help-d"><summary>Что значат H, W, R, SP и статусы</summary>
+  <div class="itp-legend">{% for code, en, ru, text in legend %}<div><span class="itp-code c-{{ code|replace('/', '') }}">{{ code }}</span> <b>{{ ru }}</b> <span class="mu">· {{ en }}</span><br><span class="mu sm">{{ text }}</span></div>{% endfor %}</div></details>
+<div id="itp-list"></div>
+{% if can_compose %}<button type="button" class="itp-add" id="itp-addsec">＋ Добавить раздел</button>{% endif %}
+
+{# история изменений ITP (24.11.2026): кто, когда, что изменил #}
+{% if hist %}<details class="box bfold wide itp-hist"><summary><b>История изменений</b> <span class="mu">версий: {{ hist|length }}, последняя — {{ hist[0].v.by.display_name if hist[0].v.by else '—' }}, {{ hist[0].v.at|dt }}</span></summary>
+  {% for h in hist %}<div class="itp-hv"><span class="nowrap"><a href="{{ url_for('itp.version_view', itp_id=itp.id, vid=h.v.id) }}">{{ h.v.at|dt }}</a></span>
+    <b>{{ h.v.by.display_name if h.v.by else '—' }}</b>
+    <span class="mu sm">{{ h.diff[:6]|join('; ') }}{% if h.diff|length > 6 %}; ещё {{ h.diff|length - 6 }}{% endif %}</span></div>{% endfor %}
+</details>{% endif %}
+<h2>Итоговая документация (Q-Docu) <span class="mu sm" id="itp-qcount"></span></h2>
+<div class="tw"><table class="lz sheet"><thead><tr><th>№</th><th>Документ / Record</th><th>Операция</th><th>Статус ITP</th><th>Получен</th><th>№ документа</th></tr></thead>
+  <tbody id="itp-qbody"></tbody></table></div>
+<p class="mu sm" id="itp-qempty">Документы появятся здесь, когда у пунктов будет отмечено Q-Docu.</p>
+<h2>Согласование ITP · Approvals</h2>
+<div class="tw"><table class="lz sheet"><thead><tr><th>Действие</th><th>ФИО</th><th>Подпись</th><th>Дата</th></tr></thead><tbody id="itp-appr"></tbody></table></div>
+<h2>Инспекторы сторон · Assigned inspectors</h2>
+<div class="tw"><table class="lz sheet"><thead><tr><th>Сторона</th><th>ФИО</th><th>Инициалы</th><th>Должность, контакт</th></tr></thead><tbody id="itp-insp"></tbody></table></div>
+<details class="box bfold wide"><summary><b>Общие положения и история ревизий</b></summary>
+  <ol class="mu sm">{% for g in general %}<li>{{ g }}</li>{% endfor %}</ol>
+  <div class="tw"><table class="lz sheet"><thead><tr><th>Rev.</th><th>Описание</th><th>Дата</th><th>Подготовил</th><th>Утвердил</th></tr></thead><tbody id="itp-rev"></tbody></table></div>
+</details>
+
+<script>
+(function () {
+  "use strict";
+  var S = {{ data|tojson }};
+  var CAN_C = {{ 'true' if can_compose else 'false' }}, CAN_F = {{ 'true' if can_fill else 'false' }};
+  var CODES = {{ codes|tojson }}, STAT = {{ statuses|map(attribute=0)|list|tojson }};
+  var PF = {{ proj_fields|tojson }}, AP = {{ approvals|tojson }}, IP = {{ inspectors|tojson }}, RV = {{ revisions|tojson }};
+  var REV = {{ rev or 0 }}, CONFLICT = false;  /* версия, от которой начата правка (защита от перезаписи) */
+  var URL = "{{ url_for('itp.save_data', itp_id=itp.id, p=cur_p.id if cur_p else None) }}", CSRF = "{{ csrf_token() }}";
+  var mode = CAN_C ? "edit" : "fill", filter = "all", query = "", uid = 1;
+  var $ = function (s) { return document.querySelector(s); };
+  var esc = function (t) { return String(t == null ? "" : t).replace(/[&<>"]/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); };
+  var nid = function () { return "n" + Date.now().toString(36) + (uid++); };
+  var blank = function () { return {id: nid(), act: "", spec: "", acc: "", rec: "", sup: "", pur: "", tp: "", cl: "", resp: "", q: false, rem: "", st: ""}; };
+  var filled = function (it) { return (it.act || "").trim() !== ""; };
+  var st = function (it) { return it.st || "Открыто"; };
+  var isOpen = function (it) { return ["Принято", "Н/П"].indexOf(st(it)) < 0; };
+  var F = {all: function () { return true; }, open: isOpen, H: function (it) { return /H/.test(it.pur) && isOpen(it); },
+           W: function (it) { return /W/.test(it.pur) && isOpen(it); }, NCR: function (it) { return st(it) === "NCR"; },
+           Q: function (it) { return !!it.q; }};
+  var all = function () { var out = []; S.sections.forEach(function (s, si) { s.items.forEach(function (it, ii) { it._no = (si + 1) + "." + (ii + 1); out.push(it); }); }); return out; };
+  var find = function (id) { return all().filter(function (x) { return x.id === id; })[0]; };
+  /* требования — только в «Составлении» с правом itp.edit; выполнение (статус, дата, инициалы) — с правом itp.fill */
+  var ME = "{{ me }}", CUR = null;  /* отметки пункта закреплены за тем, кто их внёс (ОТК) */
+  var OVR = {{ 'true' if can_override else 'false' }};  /* руководитель ОТК / IT исправляет чужие отметки */
+  var lockedBy = function (it) { return !OVR && it && it.by && String(it.by) !== ME; };
+  var ro = function (k) { return (["st", "date", "rep", "iS", "iP", "iT", "cmt"].indexOf(k) >= 0) ? (!CAN_F || lockedBy(CUR)) : !(CAN_C && mode === "edit"); };
+  var dis = function (k) { return ro(k) ? " disabled" : ""; };
+  var cc = function (v) { return /H/.test(v) ? "c-H" : /W/.test(v) ? "c-W" : /SP/.test(v) ? "c-SP" : /R/.test(v) ? "c-R" : ""; };
+  var stripe = {"Принято": "", "NCR": " st-late", "В работе": " st-act", "Открыто": " st-idle", "Н/П": " st-idle"};
+  var chip = {"Принято": "s-d", "NCR": "s-l", "В работе": "s-i", "Открыто": "s-w", "Н/П": "s-w"};
+
+  /* ---------- сохранение (через 0,6 с после последней правки) ---------- */
+  var timer, saving = false, again = false;
+  function save() {
+    clearTimeout(timer);
+    if (!(CAN_C || CAN_F) || CONFLICT) return;
+    $("#itp-save").textContent = "сохраняется…";
+    timer = setTimeout(function () {
+      if (saving) { again = true; return; }
+      saving = true;
+      var body = JSON.stringify(S, function (k, v) { return k.charAt(0) === "_" ? undefined : v; });
+      fetch(URL, {method: "POST", headers: {"Content-Type": "application/json", "X-CSRFToken": CSRF, "X-Itp-Rev": String(REV)}, body: body, credentials: "same-origin"})
+        .then(function (r) { return r.json().then(function (j) { return [r.ok, j]; }); })
+        .then(function (a) {
+          if (a[1].conflict) {  /* план сохранил другой человек — свои правки не записываем поверх */
+            CONFLICT = true;
+            $("#itp-save").innerHTML = '<span class="chip s-l">не сохранено</span>';
+            var w = document.getElementById("itp-conflict");
+            w.hidden = false; w.querySelector("b").textContent = a[1].by + ", " + a[1].at;
+            return;
+          }
+          if (a[0] && a[1].ok && a[1].rev) REV = a[1].rev;
+          $("#itp-save").textContent = a[0] && a[1].ok ? "сохранено " + a[1].saved : "не сохранено: " + (a[1].error || "ошибка"); })
+        .catch(function () { $("#itp-save").textContent = "не сохранено — нет связи с сервером"; })
+        .then(function () { saving = false; if (again) { again = false; save(); } });
+    }, 600);
+  }
+
+  /* ---------- шапка ---------- */
+  $("#itp-pf").innerHTML = PF.map(function (f) {
+    return '<label class="pll-q"><span class="pll-lb">' + esc(f[1]) + '</span><input data-p="' + f[0] + '"' + (f[0] === "asof" ? ' type="date"' : ' type="text"') + ' value="' + esc(S.proj[f[0]] || "") + '"' + (CAN_C ? "" : " disabled") + '></label>';
+  }).join("");
+  $("#itp-pf").addEventListener("input", function (e) { var k = e.target.dataset.p; if (k) { S.proj[k] = e.target.value; save(); } });
+
+  /* ---------- пункты ---------- */
+  var sel = function (k, v) { return '<select data-k="' + k + '" class="' + cc(v) + '"' + dis(k) + '>' + CODES.map(function (c) { return '<option value="' + c + '"' + (c === v ? " selected" : "") + '>' + (c || "·") + '</option>'; }).join("") + '</select>'; };
+  var ta = function (k, v, ph) { return '<textarea rows="1" data-k="' + k + '" placeholder="' + ph + '"' + dis(k) + '>' + esc(v) + '</textarea>'; };
+  var inp = function (k, v, t) { return '<input type="' + (t || "text") + '" data-k="' + k + '" value="' + esc(v || "") + '"' + dis(k) + '>'; };
+  function itemHTML(it) {
+    CUR = it;
+    var s = st(it);
+    return '<article class="ocard itp-it' + stripe[s] + (filled(it) ? "" : " blank") + '" data-id="' + it.id + '">' +
+      '<div class="itp-main"><div class="itp-no"><b>' + it._no + '</b>' + (CAN_C && mode === "edit" ? '<button type="button" class="lc-undo" data-del="' + it.id + '" title="Удалить пункт">×</button>' : "") +
+      '</div>' +
+      '<div>' + ta("act", it.act, "Операция контроля…") + '<div class="itp-rem">' + ta("rem", it.rem, "Примечание (необязательно)") + '</div></div>' +
+      '<div class="itp-req"><label><span class="pl-lab">Норматив · Spec</span>' + ta("spec", it.spec, "EN ISO 17637") + '</label>' +
+      '<label><span class="pl-lab">Критерий приёмки</span>' + ta("acc", it.acc, "EN ISO 5817 класс C") + '</label>' +
+      '<label><span class="pl-lab">Отчётный документ</span>' + ta("rec", it.rec, "VT report") + '</label></div>' +
+      '<div class="itp-side"><div class="itp-pts"><label><span class="pl-lab">Поставщик</span>' + sel("sup", it.sup) + '</label><label><span class="pl-lab">Покупатель</span>' + sel("pur", it.pur) +
+      '</label><label><span class="pl-lab">3-я стор.</span>' + sel("tp", it.tp) + '</label><label><span class="pl-lab">Заказчик</span>' + sel("cl", it.cl) + '</label></div>' +
+      '<div class="itp-row2"><label><span class="pl-lab">Ответственный</span>' + inp("resp", it.resp) + '</label><label><span class="pl-lab">Q-Docu</span><select data-k="q"' + dis("q") + '><option value="">—</option><option value="1"' + (it.q ? " selected" : "") + '>Да</option></select></label></div></div></div>' +
+      '<div class="itp-fill"><span class="seg small itp-st">' + STAT.map(function (v) { return '<button type="button" class="fl' + (s === v ? " on" : "") + '" data-v="' + v + '"' + dis("st") + '>' + v + '</button>'; }).join("") + '</span>' +
+      '<label><span class="pl-lab">Дата</span>' + inp("date", it.date, "date") + '</label><label><span class="pl-lab">№ отчёта / документа</span>' + inp("rep", it.rep) + '</label>' +
+      '<label><span class="pl-lab">Иниц. пост.</span>' + inp("iS", it.iS) + '</label><label><span class="pl-lab">Иниц. покуп.</span>' + inp("iP", it.iP) + '</label>' +
+      '<label><span class="pl-lab">Иниц. 3-я ст.</span>' + inp("iT", it.iT) + '</label><label class="itp-cmt"><span class="pl-lab">№ NCR / комментарий' +
+      (it.by_name ? ' · отметил(а): ' + esc(it.by_name) : '') + '</span>' + inp("cmt", it.cmt) + '</label></div></article>';
+  }
+  function render() {
+    all();
+    $("#itp-list").innerHTML = S.sections.map(function (s, si) {
+      return '<div class="itp-sec" data-sid="' + s.id + '"><b class="itp-sno">' + (si + 1) + '</b><input class="itp-stitle" data-sect="' + s.id + '" value="' + esc(s.title) + '"' + (CAN_C && mode === "edit" ? "" : " disabled") + '>' +
+        '<span class="mu sm itp-cnt"></span>' + (CAN_C && mode === "edit" ? '<button type="button" class="lc-undo" data-dsec="' + s.id + '">удалить раздел</button>' : "") + '</div>' +
+        s.items.map(itemHTML).join("") + (CAN_C && mode === "edit" ? '<button type="button" class="itp-add" data-add="' + s.id + '">＋ Пункт в раздел ' + (si + 1) + '</button>' : "");
+    }).join("") + '<div class="empty" id="itp-empty" hidden>Нет пунктов по фильтру.</div>';
+    document.querySelectorAll("#itp-list textarea").forEach(grow);
+    refresh();
+  }
+  function grow(t) { t.style.height = "auto"; t.style.height = (t.scrollHeight + 2) + "px"; }
+  $("#itp-list").addEventListener("input", function (e) {
+    var t = e.target, k = t.dataset.k, art = t.closest(".itp-it");
+    if (t.dataset.sect) { S.sections.filter(function (s) { return s.id === t.dataset.sect; })[0].title = t.value; save(); return; }
+    if (!k || !art) return;
+    var it = find(art.dataset.id);
+    it[k] = k === "q" ? t.value === "1" : t.value;
+    if (t.tagName === "TEXTAREA") grow(t);
+    if (t.tagName === "SELECT" && k !== "q") t.className = cc(t.value);
+    if (k === "act") art.classList.toggle("blank", !filled(it));
+    save();
+    if (["act", "pur", "q", "rec"].indexOf(k) >= 0) refresh();
+  });
+  $("#itp-list").addEventListener("change", function (e) { if (e.target.tagName === "SELECT") e.target.dispatchEvent(new Event("input", {bubbles: true})); });
+  $("#itp-list").addEventListener("click", function (e) {
+    var b = e.target.closest(".itp-st button");
+    if (b) {
+      var art = b.closest(".itp-it"), it = find(art.dataset.id);
+      if (lockedBy(it) || !CAN_F) return;
+      it.st = b.dataset.v;
+      if ((it.st === "Принято" || it.st === "NCR") && !it.date) it.date = new Date().toISOString().slice(0, 10);
+      save(); render(); return;
+    }
+    var d = e.target.dataset;
+    if (d.add) { S.sections.filter(function (s) { return s.id === d.add; })[0].items.push(blank()); save(); render(); return; }
+    if (d.del) {
+      var it2 = find(d.del);
+      if (filled(it2) && !d.armed) { e.target.dataset.armed = 1; e.target.textContent = "удалить?"; return; }
+      S.sections.forEach(function (s) { s.items = s.items.filter(function (x) { return x.id !== d.del; }); }); save(); render(); return;
+    }
+    if (d.dsec) {
+      if (!d.armed) { e.target.dataset.armed = 1; e.target.textContent = "точно удалить раздел?"; return; }
+      S.sections = S.sections.filter(function (s) { return s.id !== d.dsec; }); save(); render();
+    }
+  });
+  if ($("#itp-addsec")) $("#itp-addsec").onclick = function () { S.sections.push({id: nid(), title: "Новый раздел", items: [blank()]}); save(); render(); };
+
+  /* ---------- сводка и фильтры ---------- */
+  function refresh() {
+    var its = all().filter(filled), tot = its.length;
+    var c = function (x) { return its.filter(function (i) { return st(i) === x; }).length; };
+    var ok = c("Принято"), na = c("Н/П"), ncr = c("NCR"), wip = c("В работе");
+    var pct = tot ? Math.round((ok + na) / tot * 100) : 0;
+    $("#itp-kpi").innerHTML = [["Выполнение", pct + "%"], ["Пунктов", tot], ["Принято", ok], ["Не закрыто", tot - ok - na], ["В работе", wip],
+      ["NCR", ncr], ["Открытые H покупателя", its.filter(F.H).length], ["Открытые W покупателя", its.filter(F.W).length]]
+      .map(function (x) { return '<span><i>' + x[0] + '</i><b>' + x[1] + '</b></span>'; }).join("");
+    Object.keys(F).forEach(function (k) { var el = document.querySelector('[data-n="' + k + '"]'); if (el) el.textContent = "(" + its.filter(F[k]).length + ")"; });
+    apply(); renderQ();
+  }
+  function apply() {
+    var q = query.toLowerCase(), shown = 0;
+    S.sections.forEach(function (s) {
+      var vis = 0;
+      s.items.forEach(function (it) {
+        var txt = [it._no, it.act, it.spec, it.acc, it.rec, it.rem, it.resp].join(" ").toLowerCase();
+        var ok = (filter === "all" ? true : filled(it) && F[filter](it)) && (!q || txt.indexOf(q) >= 0);
+        var el = document.querySelector('.itp-it[data-id="' + it.id + '"]'); if (el) el.hidden = !ok;
+        if (ok) { vis++; shown++; }
+      });
+      var sec = document.querySelector('.itp-sec[data-sid="' + s.id + '"]');
+      if (sec) {
+        var f = s.items.filter(filled);
+        sec.querySelector(".itp-cnt").textContent = f.length ? f.filter(function (i) { return !isOpen(i); }).length + " / " + f.length + " закрыто" : "";
+        var narrowed = filter !== "all" || q; sec.hidden = narrowed && !vis;
+        var add = document.querySelector('[data-add="' + s.id + '"]'); if (add) add.hidden = !!narrowed;
+      }
+    });
+    $("#itp-empty").hidden = shown > 0;
+  }
+  $("#itp-flt").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-f]"); if (!b) return;
+    filter = b.dataset.f; document.querySelectorAll("#itp-flt .fl").forEach(function (x) { x.classList.toggle("on", x === b); }); apply();
+  });
+  $("#itp-q").addEventListener("input", function (e) { query = e.target.value; apply(); });
+  if ($("#itp-mode")) $("#itp-mode").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    mode = b.dataset.m; document.querySelectorAll("#itp-mode .fl").forEach(function (x) { x.classList.toggle("on", x === b); }); render();
+  });
+
+  /* ---------- Q-Docu ---------- */
+  function renderQ() {
+    var qs = all().filter(function (i) { return filled(i) && i.q; });
+    $("#itp-qempty").hidden = qs.length > 0;
+    $("#itp-qbody").innerHTML = qs.map(function (it) {
+      var q = S.q[it.id] || {}, s = st(it);
+      return '<tr data-q="' + it.id + '"><td><b>' + it._no + '</b></td><td>' + esc(it.rec) + '</td><td>' + esc(it.act) + '</td><td><span class="chip ' + chip[s] + '">' + s + '</span></td>' +
+        '<td><select data-qk="rcv"' + (CAN_F ? "" : " disabled") + '>' + ["Ожидается", "Получен", "Н/П"].map(function (o) { return '<option' + ((q.rcv || "Ожидается") === o ? " selected" : "") + '>' + o + '</option>'; }).join("") + '</select></td>' +
+        '<td><input type="text" data-qk="doc" value="' + esc(q.doc || "") + '"' + (CAN_F ? "" : " disabled") + '></td></tr>';
+    }).join("");
+    var got = qs.filter(function (i) { return (S.q[i.id] || {}).rcv === "Получен"; }).length, na = qs.filter(function (i) { return (S.q[i.id] || {}).rcv === "Н/П"; }).length;
+    $("#itp-qcount").textContent = qs.length ? "получено " + got + " из " + (qs.length - na) : "";
+  }
+  var qset = function (e) { var k = e.target.dataset.qk; if (!k) return; var id = e.target.closest("tr").dataset.q; (S.q[id] = S.q[id] || {})[k] = e.target.value; save(); if (k === "rcv") renderQ(); };
+  $("#itp-qbody").addEventListener("change", qset);
+  $("#itp-qbody").addEventListener("input", function (e) { if (e.target.dataset.qk === "doc") qset(e); });
+
+  /* ---------- согласование, инспекторы, ревизии ---------- */
+  var cin = function (key, a, v, t) { return '<td><input type="' + (t || "text") + '" data-' + key + '="' + a + '" value="' + esc(v || "") + '"' + (CAN_C ? "" : " disabled") + '></td>'; };
+  $("#itp-appr").innerHTML = AP.map(function (x) { var a = S.appr[x[0]] || {}; return '<tr data-a="' + x[0] + '"><td>' + esc(x[1]) + '</td>' + cin("ak", "n", a.n) + cin("ak", "s", a.s) + cin("ak", "d", a.d, "date") + '</tr>'; }).join("");
+  $("#itp-insp").innerHTML = IP.map(function (p, i) { var a = S.insp[i] || {}; return '<tr data-i="' + i + '"><td><b>' + esc(p) + '</b></td>' + cin("ik", "n", a.n) + cin("ik", "in", a.in) + cin("ik", "c", a.c) + '</tr>'; }).join("");
+  $("#itp-rev").innerHTML = RV.map(function (rv, i) { var d = S.rev[i] || {}; return '<tr data-r="' + i + '"><td><b>' + rv + '</b></td>' + cin("rk", "desc", d.desc) + cin("rk", "date", d.date, "date") + cin("rk", "p", d.p) + cin("rk", "a", d.a) + '</tr>'; }).join("");
+  [["#itp-appr", "ak", "a", "appr"], ["#itp-insp", "ik", "i", "insp"], ["#itp-rev", "rk", "r", "rev"]].forEach(function (x) {
+    $(x[0]).addEventListener("input", function (e) { var k = e.target.dataset[x[1]]; if (!k) return; var id = e.target.closest("tr").dataset[x[2]]; (S[x[3]][id] = S[x[3]][id] || {})[k] = e.target.value; save(); });
+  });
+  render();
+})();
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,77 @@
+{% extends "layout.html" %}
+{# «Логистика деталей»: логист — задания карточками (одна задача — одна кнопка: «Начал» → «Выполнено»);
+   мастер — выше то же + «Дать задание»: запущенные части проектов, готовые детали галочками, кому и куда. #}
+{% block title %}Логистика деталей · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Логистика деталей</h1><span class="mu">перемещение готовых деталей с участков в бригаду</span></div>
+<div class="stat-pills">
+  <span class="sp-i{{ ' hot' if active }}"><b>{{ active|length }}</b> заданий в работе</span>
+  <span class="sp-i"><b>{{ done|length }}</b> выполнено (последние)</span>
+</div>
+
+<h2>Задания</h2>
+{% for t in active %}
+<section class="ocard{{ ' st-act' if not t.started_at }}" id="t-{{ t.id }}">
+  <div class="ocard-top">
+    <div class="ocard-name"><b>{{ t.project.number }}</b>
+      <span class="oname">{{ t.target }}</span>
+      {% if t.started_at %}<span class="chip s-i">везу — начал {{ (t.started_at|dt)[11:] }}{{ ' · ' ~ t.assignee.display_name if t.assignee }}</span>
+      {% else %}<span class="chip s-p">новое{{ ' · ' ~ t.assignee.display_name if t.assignee else ' · любой логист' }}</span>{% endif %}
+    </div>
+    <div class="itp-act">
+      {% if can_done and not can_order %}{# кнопки логиста; мастер даёт и отменяет задания #}
+      <form method="post" action="{{ url_for('lg.task_step', task_id=t.id) }}" class="inl">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if not t.started_at %}<input type="hidden" name="step" value="start"><button class="btn sec">Начал перемещение</button>
+        {% else %}<input type="hidden" name="step" value="done"><button class="btn">Выполнено — детали в бригаде</button>{% endif %}
+      </form>{% endif %}
+      {% if can_order %}<form method="post" action="{{ url_for('lg.task_step', task_id=t.id) }}" class="inl" onsubmit="return confirm('Отменить задание?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="step" value="cancel"><button class="lc-undo">отменить</button></form>{% endif %}
+    </div>
+  </div>
+  <div class="tw"><table class="lz sheet">
+    <thead><tr><th>№ поз.</th><th>Чертёж</th><th>Наименование</th><th>Кол-во</th><th>Откуда</th></tr></thead>
+    <tbody>{% for it in t.items %}<tr class="{{ 'mu' if it.taken }}"><td>{{ it.component.nr }}</td><td class="nowrap"><b>{{ it.component.code }}</b></td><td>{{ it.component.name }}</td><td>{{ it.component.qty|qty if it.component.qty is not none else '' }}</td>
+      <td>{% if it.taken %}<span class="chip s-d" title="{{ it.taken.by.display_name if it.taken.by else '' }}, {{ it.taken.at|dt }}">бригада забрала сама — не везти</span>{% else %}{{ it.source }}{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="mu sm">Дал(а): {{ t.created_by.display_name if t.created_by else '' }}, {{ t.created_at|dt }}{% if t.note %} · {{ t.note }}{% endif %}</p>
+</section>
+{% else %}
+<div class="tw"><div class="empty">Заданий нет.</div></div>
+{% endfor %}
+
+{% if can_order %}
+<h2>Дать задание логисту</h2>
+{% for r in projects %}{% set p = r.p %}
+<details class="ocard{{ ' st-act' if r.ready and r.brigade else ' st-idle' }}" id="p-{{ p.id }}"{{ ' open' if r.ready and r.brigade and loop.length <= 3 }}>
+  <summary class="ocard-top"><div class="ocard-name"><b>{{ p.number }}</b>
+    <span class="oname">{% for pr in p.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+    {% if r.brigade %}<span class="mu">бригада: {{ r.brigade|map(attribute='display_name')|join(' / ') }}</span>{% else %}<span class="chip s-w">бригада не назначена</span>{% endif %}
+    <span class="chip {{ 's-p' if r.ready else 's-w' }}">готово к перемещению: {{ r.ready|length }}</span></div></summary>
+  {% if r.ready %}
+  <form method="post" action="{{ url_for('lg.create_task') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="project_id" value="{{ p.id }}">
+    <div class="tw"><table class="lz sheet">
+      <thead><tr><th><input type="checkbox" aria-label="Все" onclick="this.closest('table').querySelectorAll('input[name=comp]').forEach(function(c){c.checked=this.checked}.bind(this))"></th><th>№ поз.</th><th>Чертёж</th><th>Наименование</th><th>Кол-во</th><th>Где сейчас</th></tr></thead>
+      <tbody>{% for c, src in r.ready %}<tr><td><input type="checkbox" name="comp" value="{{ c.id }}" aria-label="{{ c.code }}"></td><td>{{ c.nr }}</td><td class="nowrap"><b>{{ c.code }}</b></td><td>{{ c.name }}</td><td>{{ c.qty|qty if c.qty is not none else '' }}</td><td>{{ src }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <div class="ocard-body lg-f">
+      <select name="assignee_id" aria-label="Логист"><option value="">любой логист</option>{% for u in logists %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select>
+      <input type="text" name="note" maxlength="500" placeholder="Примечание (необязательно)" aria-label="Примечание">
+      <button class="btn">Дать задание — переместить в бригаду</button>
+    </div>
+  </form>
+  {% else %}<p class="mu sm">Готовых деталей (все работы заготовки выполнены) пока нет.</p>{% endif %}
+</details>
+{% else %}
+<div class="tw"><div class="empty">Запущенных в производство частей проектов нет.</div></div>
+{% endfor %}
+{% if not logists %}<p class="mu sm">Логистов нет: IT добавляет сотрудника в «Заготовительный участок», подгруппа «Логистика деталей».</p>{% endif %}
+{% endif %}
+
+{% if done %}
+<details class="box bfold wide" style="margin-top:12px"><summary><b>Выполненные задания</b><span class="mu">{{ done|length }}</span></summary>
+  {% for t in done %}<div class="mu sm">{{ t.project.number }} · деталей {{ t.items|length }} · {{ t.target }} · выполнил(а) {{ t.done_by.display_name if t.done_by else '' }}, {{ t.done_at|dt }}</div>{% endfor %}
+</details>{% endif %}
+{% endblock %}

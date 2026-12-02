@@ -1,0 +1,45 @@
+{# Общий скрипт таблиц-матриц IT («Права доступа», «Шаблоны модулей»): поиск строк, подсветка колонки под курсором,
+   счётчик изменений и кнопка «Сохранить» только при изменениях; предупреждение при уходе со страницы. #}
+<script>
+(function () {
+  var t = document.getElementById("adm-t"), f = document.getElementById("adm-f");
+  if (!t || !f) return;
+  var n = document.getElementById("adm-n"), b = document.getElementById("adm-b"), dirty = false;
+  var inputs = t.querySelectorAll("input[type=checkbox], select");
+  function val(el) { return el.type === "checkbox" ? el.checked : el.value; }
+  inputs.forEach(function (el) { el.dataset.v0 = String(val(el)); });
+  function recount() {
+    var k = 0;
+    inputs.forEach(function (el) {
+      var ch = String(val(el)) !== el.dataset.v0; k += ch;
+      el.closest("td").classList.toggle("adm-ch", ch);
+      if (el.tagName === "SELECT") el.className = "mode m-" + (el.value || "none");
+    });
+    dirty = k > 0; b.disabled = !dirty;
+    n.textContent = k ? "Изменений: " + k : "Изменений нет";
+    n.classList.toggle("adm-n-on", dirty);
+  }
+  t.addEventListener("change", recount);
+  f.addEventListener("submit", function () { dirty = false; });
+  window.addEventListener("beforeunload", function (e) { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
+  /* подсветка колонки отдела */
+  t.addEventListener("mouseover", function (e) {
+    var td = e.target.closest("td,th"); if (!td) return;
+    var i = td.cellIndex;
+    t.querySelectorAll(".adm-col").forEach(function (x) { x.classList.remove("adm-col"); });
+    if (i > 0 && !td.closest("tr").classList.contains("adm-sec"))
+      t.querySelectorAll("tr").forEach(function (r) { if (r.cells[i] && !r.classList.contains("adm-sec")) r.cells[i].classList.add("adm-col"); });
+  });
+  t.addEventListener("mouseleave", function () { t.querySelectorAll(".adm-col").forEach(function (x) { x.classList.remove("adm-col"); }); });
+  /* поиск строк; заголовок раздела виден, если в нём что-то найдено */
+  var q = document.getElementById("adm-q");
+  if (q) q.oninput = function () {
+    var s = q.value.trim().toLowerCase(), sec = null, any = false;
+    t.querySelectorAll("tbody tr").forEach(function (r) {
+      if (r.classList.contains("adm-sec")) { if (sec) sec.hidden = !any; sec = r; any = false; return; }
+      var ok = !s || (r.dataset.s || "").indexOf(s) >= 0; r.hidden = !ok; any = any || ok;
+    });
+    if (sec) sec.hidden = !any;
+  };
+})();
+</script>

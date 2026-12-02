@@ -1,0 +1,154 @@
+{% extends "layout.html" %}
+{# IT: «Закрытие проектов» — закрыть часть проекта целиком (все работы считаются выполненными) или вернуть в работу.
+   Плашки-фильтры (все / в работе / закрыты вручную), поиск; в строке — небольшие кнопки. Пояснения — в руководстве. #}
+{% from "_ui.html" import bar, state_chip %}
+{% block title %}Закрытие проектов · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Закрытие проектов</h1><span class="mu">закрыть часть проекта целиком → «Архив проектов»</span></div>
+
+{# ---- автоархивирование (25.11.2026, app/autoarch.py): общие правила, запущенные проекты, журнал ---- #}
+<h2 id="aa">Автоархивирование</h2>
+<p class="mu sm">Дни считаются от «Отправить в производство». Когда срок подходит, ответственному уходит предупреждение.
+  Закрытие наступает не раньше чем через {{ aa.warn_days }} дн. после предупреждения. Закрытые работы считаются выполненными и
+  получают пометку «авто». Их можно вернуть из журнала внизу блока.</p>
+<details class="ocard"{% if not aa.any_on %} open{% endif %}>
+  <summary><b>Общие правила</b> <span class="mu sm">— для всех запущенных проектов, если у проекта не задано своё</span></summary>
+  <form method="post" action="{{ url_for('admin.autoarch_rules') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="tw"><table class="lz sheet">
+      <thead><tr><th>Действие</th><th>Авто</th><th>Через дней от запуска</th><th>Срок уже прошёл</th></tr></thead>
+      <tbody>{% for a in aa.actions %}{% set r = aa.rules[a.key] %}
+        {% if loop.changed(a.grp) %}<tr class="aa-g"><td><b>{{ a.grp }}</b></td>
+          <td><select data-gset="{{ a.grp }}" aria-label="Вся группа {{ a.grp }}"><option value="">вся группа…</option><option value="0">Нет</option><option value="1">Да</option></select></td>
+          <td><input type="number" data-gdays="{{ a.grp }}" min="0" max="3650" style="width:80px" placeholder="дней" aria-label="Дней — вся группа {{ a.grp }}"></td><td></td></tr>{% endif %}
+        <tr data-g="{{ a.grp }}"><td style="padding-left:20px">{{ a.t }}</td>
+          <td><select name="on_{{ a.key }}" aria-label="Авто: {{ a.t }}"><option value="0"{{ ' selected' if not r[0] }}>Нет</option>
+            <option value="1"{{ ' selected' if r[0] }}>Да</option></select></td>
+          <td><input type="number" name="d_{{ a.key }}" value="{{ r[1] }}" min="0" max="3650" style="width:80px" aria-label="Дней: {{ a.t }}"></td>
+          <td class="mu sm">{% if aa.due.get(a.key) %}у {{ aa.due[a.key] }} проект. — при «Да» предупреждение сразу, закрытие через {{ aa.warn_days }} дн.{% endif %}</td></tr>
+      {% endfor %}</tbody></table></div>
+    <p><button class="btn">Сохранить общие правила</button></p>
+  </form>
+</details>
+
+<h3>Запущенные проекты в работе</h3>
+{% for row in aa.rows %}{% set p = row.p %}
+{% set soon = row['items']|selectattr('on')|selectattr('left', 'le', aa.warn_days)|list %}
+<section class="ocard{{ ' st-act' if soon }}" id="aa-{{ p.id }}">
+  <div class="ocard-top"><div class="ocard-name"><b>{{ p.number }}</b>
+    <span class="oname">{% for pr in p.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</span>
+    <span class="chip">отправлено в производство {{ (row.launched_at|dt).split(' ')[0] }} · {{ row.age }} дн. назад</span></div></div>
+  {% if row['items'] %}
+  <form method="post" action="{{ url_for('admin.autoarch_project', project_id=p.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="tw"><table class="lz sheet">
+      <thead><tr><th>Что не закрыто</th><th>Осталось</th><th>Авто</th><th>Дней от запуска</th><th>Закроется само</th><th class="act-c"></th></tr></thead>
+      <tbody>{% for it in row['items'] %}{% set g = aa.rules[it.key] %}
+        {% if loop.changed(it.grp) %}<tr class="aa-g"><td colspan="2"><b>{{ it.grp }}</b></td>
+          <td><select data-gset="{{ it.grp }}" aria-label="Вся группа {{ it.grp }}"><option value="">вся группа…</option><option value="g">как общее</option><option value="0">Нет</option><option value="1">Да</option></select></td>
+          <td><input type="number" data-gdays="{{ it.grp }}" min="0" max="3650" style="width:80px" placeholder="дней" aria-label="Дней — вся группа {{ it.grp }}"></td><td colspan="2"></td></tr>{% endif %}
+        <tr data-g="{{ it.grp }}"><td style="padding-left:20px">{{ it.t }}</td><td>{{ it.what }}</td>
+          <td><select name="on_{{ it.key }}" aria-label="Авто: {{ it.t }}">
+            <option value="g"{{ ' selected' if not it.own }}>как общее ({{ ('Да, ' ~ g[1] ~ ' дн.') if g[0] else 'Нет' }})</option>
+            <option value="1"{{ ' selected' if it.own and it.on }}>Да</option>
+            <option value="0"{{ ' selected' if it.own and not it.on }}>Нет</option></select></td>
+          <td><input type="number" name="d_{{ it.key }}" value="{{ it.days }}" min="0" max="3650" style="width:80px" aria-label="Дней: {{ it.t }}"></td>
+          <td>{% if it.on %}<b>{{ (it.close_at|dt).split(' ')[0] }}</b> <span class="mu sm">{{ 'сегодня' if it.left <= 0 else 'через ' ~ it.left ~ ' дн.' }}
+              {% if it.warned %} · предупреждение {{ (it.warned.at|dt).split(' ')[0] }}{% endif %}</span>
+            {% else %}<span class="mu">нет</span>{% endif %}</td>
+          <td class="act-c nowrap"><button class="btn sec bsm" formaction="{{ url_for('admin.autoarch_close_now', project_id=p.id, key=it.key) }}"
+              onclick="return confirm('{{ p.number }}: закрыть «{{ it.t }}» сейчас? Будет считаться выполненным (пометка «авто»).')">закрыть сейчас</button></td></tr>
+      {% endfor %}</tbody></table></div>
+    <p><button class="btn sec bsm">Сохранить для {{ p.number }}</button></p>
+  </form>
+  {% else %}<p class="mu sm">Все действия закрыты — проект уйдёт в архив после отгрузки.</p>{% endif %}
+</section>
+{% else %}<div class="tw"><div class="empty">Запущенных проектов в работе нет.</div></div>{% endfor %}
+
+<script>
+/* «вся группа…»: выбор и дни в строке группы переносятся во все действия этой группы (в пределах одной формы) */
+(function () {
+  function rows(el) { return el.closest("tbody").querySelectorAll('tr[data-g="' + CSS.escape(el.dataset.gset || el.dataset.gdays) + '"]'); }
+  document.querySelectorAll("[data-gset]").forEach(function (s) { s.onchange = function () { if (!s.value) return;
+    rows(s).forEach(function (r) { var x = r.querySelector("select"); if (x) x.value = s.value; }); }; });
+  document.querySelectorAll("[data-gdays]").forEach(function (d) { d.oninput = function () { if (d.value === "") return;
+    rows(d).forEach(function (r) { var x = r.querySelector('input[type=number]'); if (x) x.value = d.value; }); }; });
+})();
+</script>
+
+{% if aa.journal %}
+<h3 id="aa-log">Журнал автоархивирования</h3>
+<div class="tw"><table class="lz sheet">
+  <thead><tr><th>Когда</th><th>Часть проекта</th><th>Действие</th><th>Закрыто</th><th class="act-c"></th></tr></thead>
+  <tbody>{% for ac in aa.journal %}
+    <tr><td>{{ ac.at|dt }}</td><td><b>{{ ac.project.number }}</b></td>
+      <td>{{ aa.title(ac.key) }}{% if ac.key == 'ndt' %} <span class="mu sm">— NDT нет (авто)</span>{% endif %}</td>
+      <td>{{ ac.count }}</td>
+      <td class="act-c"><form method="post" action="{{ url_for('admin.autoarch_undo', ac_id=ac.id) }}" style="margin:0"
+            onsubmit="return confirm('Вернуть «{{ aa.title(ac.key) }}» у {{ ac.project.number }} в работу?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="lc-undo">вернуть</button></form></td></tr>
+  {% endfor %}</tbody></table></div>
+{% endif %}
+
+{% if orders %}
+<h2>Заказы в работе</h2>
+<p class="mu sm">Заказ уходит в архив сам, когда все его изделия отгружены. Если где-то забыли отметить — «в архив принудительно».</p>
+{% for o in orders %}{% set i = o.itp %}
+<section class="ocard{{ ' st-act' if o.ready and o.miss }}" id="o-{{ i.id }}">
+  <div class="ocard-top"><div class="ocard-name"><b>Заказ {{ i.number }}</b><span class="oname">{{ i.title }}</span><span class="mu">{{ i.customer }}</span>
+    {% if o.ready %}<span class="chip s-p">работы выполнены — проверьте отгрузку</span>{% endif %}</div>
+    <form method="post" action="{{ url_for('admin.order_close', itp_id=i.id) }}" class="inl" onsubmit="return confirm('Отправить заказ {{ i.number }} в архив принудительно?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn sec bsm">в архив принудительно</button></form></div>
+  {% if o.miss %}<p class="mu sm">Не хватает: {{ o.miss|join('; ') }}</p>{% endif %}
+</section>{% endfor %}
+<h2>Части проектов</h2>
+{% endif %}
+{% if rows %}
+{% set n_closed = rows|selectattr('0.closed')|list|length %}
+{% set n_open = rows|rejectattr('1.completed')|list|length %}
+<div class="stat-pills">
+  <button type="button" class="sp-i on" data-f="all"><b>{{ rows|length }}</b> частей проектов</button>
+  <button type="button" class="sp-i" data-f="open"><b>{{ n_open }}</b> в работе</button>
+  <button type="button" class="sp-i" data-f="closed"><b>{{ n_closed }}</b> закрыты вручную</button>
+</div>
+<div class="ord-bar"><input type="search" class="ofind" id="pr-q" placeholder="Найти: номер или изделие" aria-label="Найти проект"></div>
+<div class="tw">
+<table class="lz sheet" id="pr-t">
+  <thead><tr><th>Часть проекта</th><th>Работы</th><th>Кооперация</th><th>Состояние</th><th class="act-c"></th></tr></thead>
+  <tbody>
+  {% for p, s in rows %}
+    <tr id="p-{{ p.id }}" data-open="{{ 0 if s.completed else 1 }}" data-closed="{{ 1 if p.closed else 0 }}"
+        data-s="{{ (p.number ~ ' ' ~ (p.products|map(attribute='name')|map('default', '')|join(' ')))|lower }}">
+      <td><b>{{ p.number }}</b><div class="mu sm">{% for pr in p.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</div></td>
+      <td style="min-width:150px">{{ bar(s.work) }}</td><td style="min-width:150px">{{ bar(s.qc) }}</td>
+      <td>{{ state_chip(s) }}{% if p.closed %}<div class="mu sm">закрыл {{ p.closed.closed_by.display_name if p.closed.closed_by else '' }},
+        {{ (p.closed.closed_at|dt).split(' ')[0] }}{% if p.closed.note %} — {{ p.closed.note }}{% endif %}</div>{% endif %}</td>
+      <td class="act-c nowrap">
+        <form method="post" action="{{ url_for('admin.project_close', project_id=p.id) }}" class="adm-add" style="margin:0"
+              onsubmit="return confirm('{{ 'Вернуть ' ~ p.number ~ ' в работу?' if p.closed else 'Закрыть ' ~ p.number ~ ' целиком? Все работы будут считаться выполненными.' }}')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          {% if p.closed %}<input type="hidden" name="undo" value="1"><button class="lc-undo">вернуть в работу</button>
+          {% elif not s.completed %}<input type="text" name="note" maxlength="300" placeholder="Причина (необязательно)" aria-label="Причина">
+            <button class="btn sec bsm">Закрыть</button>{% else %}<span class="mu sm">завершён</span>{% endif %}
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<script>
+(function () {
+  var q = document.getElementById("pr-q"), rows = document.querySelectorAll("#pr-t tbody tr"), f = "all";
+  function apply() { var s = q.value.trim().toLowerCase();
+    rows.forEach(function (r) { r.hidden = !((f === "all" || r.dataset[f] === "1") && (!s || r.dataset.s.indexOf(s) >= 0)); }); }
+  q.oninput = apply;
+  document.querySelectorAll("[data-f]").forEach(function (b) { b.onclick = function () { f = b.dataset.f;
+    document.querySelectorAll("[data-f]").forEach(function (x) { x.classList.toggle("on", x === b); }); apply(); }; });
+})();
+</script>
+{% else %}
+<div class="tw"><div class="empty">Проектов нет.</div></div>
+{% endif %}
+{% endblock %}

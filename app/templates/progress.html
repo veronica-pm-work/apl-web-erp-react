@@ -1,0 +1,108 @@
+{% extends "layout.html" %}
+{# Progress report по ITP (образец progress-report-blank): вывод одной строкой, факты рамками, S-кривая, позиции,
+   лист заказчика (только свой: ANDRITZ / VALMET / общий), комментарии. Язык отчёта — EN / RU / ET; «AUTO» — из базы,
+   «вручную» — поправка. Правка — «✎ Править» (право prg.edit). Excel — новый файл по образцу. #}
+{% block title %}Progress report {{ itp.number }} · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{{ url_for('prg.index') }}">Progress report</a> › <a href="{{ url_for('itp.view', itp_id=itp.id) }}">Заказ {{ itp.number }}</a></div>
+<div class="ord-head">
+  <h1>{{ tr('Progress report', lang) }} · {{ itp.number }}</h1><span class="mu">{{ r.cust }} · {{ itp.title }}</span>
+  <div class="itp-hd-act">
+    <span class="seg small">{% for k, l in langs %}<a class="fl{{ ' on' if lang == k }}" href="{{ url_for('prg.view', itp_id=itp.id, lang=k, edit=1 if edit else none) }}">{{ l }}</a>{% endfor %}</span>
+    {% if can_edit and not edit %}<a class="fl" href="{{ url_for('prg.view', itp_id=itp.id, lang=lang, edit=1) }}">✎ Править</a>{% endif %}
+    <a class="fl" href="{{ url_for('prg.export_xlsx', itp_id=itp.id, lang=lang) }}" title="Новый файл Excel по образцу">⬇ Excel</a>
+  </div>
+</div>
+{% set rag_chip = {'RED': 's-l', 'AMBER': 's-p', 'GREEN': 's-d', 'DONE': 's-d'} %}
+{% set pc = '%.1f%%' %}
+<section class="ocard{{ ' st-late' if r.status == 'RED' }}{{ ' st-act' if r.status == 'AMBER' }}">
+  <div class="ocard-top"><div class="ocard-name"><b>{{ headline }}</b>
+    {% if r.pos %}<span class="chip {{ rag_chip.get(r.status, 's-w') }}">{{ r.status }}</span>{% endif %}</div>
+    <span class="mu">{{ tr('Cut-off', lang) }} {{ r.cut.strftime('%d.%m.%Y') }} · W{{ r.cut.isocalendar()[1] }}</span></div>
+  <div class="pll-facts itp-facts">
+    <span><i>{{ tr('Actual', lang) }}</i><b>{{ pc|format(r.t_act * 100) }}</b></span>
+    <span><i>{{ tr('Planned', lang) }}</i><b>{{ pc|format(r.t_plan * 100) }}</b></span>
+    <span><i>{{ tr('Variance', lang) }}</i><b>{{ '%+.1f'|format((r.t_act - r.t_plan) * 100) }} {{ tr('p.p.', lang) }}</b></span>
+    <span><i>{{ tr('Delivery vs contract', lang) }}</i><b>{{ '%+d'|format(r.delay) if r.delay is not none else '–' }}</b></span>
+    <span><i>{{ tr('Positions late', lang) }}</i><b>{{ r.late }} / {{ r.pos|length }}</b></span>
+    <span><i>{{ tr('Report due', lang) }} · {{ tr(r.due_note, lang) }}</i><b>{{ r.due.strftime('%d.%m.%Y') }}</b></span>
+  </div>
+  {% if svg %}<div class="prg-curve">{{ svg|safe }}</div>{% endif %}
+</section>
+
+{% if not r.pos %}
+<div class="tw"><div class="empty">К заказу ещё не привязаны изделия — позиции отчёта появятся, когда маршрутные карты или BOM привяжутся к заказу.</div></div>
+{% endif %}
+
+<form method="post" action="{{ url_for('prg.save', itp_id=itp.id) }}" id="prg-f">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="lang" value="{{ lang }}">
+{% if edit %}
+<div class="stat-pills hd-sticky"><span class="sp-i">режим правки — пустое поле «факт %» = значение из базы</span>
+  <div class="hd-save"><a class="lc-undo" href="{{ url_for('prg.view', itp_id=itp.id, lang=lang) }}">отмена</a><button class="btn">Сохранить</button></div></div>
+<details class="box bfold wide" open><summary><b>Данные отчёта</b></summary>
+  <div class="itp-head-f">
+    {% for k, label, typ in [('repno', tr('Report No.', lang), 'text'), ('po', tr('PO No.', lang), 'text'), ('supplier', tr('Supplier', lang), 'text'), ('cutoff', tr('Cut-off', lang), 'date'), ('contact', 'Contact', 'text')] %}
+    <label class="pll-q"><span class="pll-lb">{{ label }}</span><input type="{{ typ }}" name="{{ k }}" value="{{ r.setup.get(k, '') }}" maxlength="120"></label>{% endfor %}
+    <label class="pll-q"><span class="pll-lb">Cycle</span><select name="cycle">{% for c in cycles %}<option{{ ' selected' if r.setup.get('cycle') == c }}>{{ c }}</option>{% endfor %}</select></label>
+  </div></details>
+{% endif %}
+
+{% if r.pos %}
+<h2>{{ tr('Item', lang) }}</h2>
+<div class="tw"><table class="lz sheet">
+  <thead><tr><th>{{ tr('Item', lang) }}</th><th>{{ tr('Description', lang) }}</th><th>{{ tr('Weight in PO', lang) }}</th><th>{{ tr('Contract delivery', lang) }}</th>
+    <th>{{ tr('Planned', lang) }}</th><th>{{ tr('Actual', lang) }}</th><th>{{ tr('Forecast delivery', lang) }}</th><th>{{ tr('Delay', lang) }}</th><th>{{ tr('Status', lang) }}</th></tr></thead>
+  <tbody>{% for it in r.pos %}<tr>
+    <td class="nowrap"><a href="#it-{{ it.p.id }}"><b>{{ it.id }}</b></a></td>
+    <td>{% if edit %}<input type="text" name="it-{{ it.p.id }}-desc" value="{{ it.desc }}" maxlength="200">{% else %}{{ it.desc }}{% endif %}</td>
+    <td>{% if edit %}<input type="number" step="any" name="it-{{ it.p.id }}-wt" value="{{ it.wt|qty }}" style="width:70px">{% else %}{{ '%.0f%%'|format(it.wpo * 100) }}{% endif %}</td>
+    <td>{% if edit %}<input type="date" name="it-{{ it.p.id }}-contract" value="{{ it.contract.isoformat() if it.contract else '' }}">{% else %}{{ it.contract.strftime('%d.%m.%Y') if it.contract else '–' }}{% endif %}</td>
+    <td>{{ pc|format(it.plan * 100) }}</td><td><b>{{ pc|format(it.act * 100) }}</b></td>
+    <td>{% if edit %}<input type="date" name="it-{{ it.p.id }}-forecast" value="{{ it.fc.isoformat() if it.fc else '' }}">{% else %}{{ it.fc.strftime('%d.%m.%Y') if it.fc else '–' }}{% endif %}</td>
+    <td>{{ '%+d'|format(it.delay) if it.delay is not none else '–' }}</td>
+    <td><span class="chip {{ rag_chip.get(it.rag, 's-w') }}">{{ it.rag }}</span></td></tr>{% endfor %}
+    <tr><td colspan="4"><b>{{ tr('Total', lang) }}</b></td><td><b>{{ pc|format(r.t_plan * 100) }}</b></td><td><b>{{ pc|format(r.t_act * 100) }}</b></td><td colspan="3"></td></tr>
+  </tbody></table></div>
+
+<h2>{{ r.title }}</h2>
+{% for it in r.pos %}
+<details class="ocard prg-it{{ ' st-late' if it.rag == 'RED' }}{{ ' st-act' if it.rag == 'AMBER' }}" id="it-{{ it.p.id }}"{{ ' open' if edit or loop.length == 1 }}>
+  <summary class="ocard-top"><div class="ocard-name"><b>{{ it.id }}</b> <span class="oname">{{ it.desc }}</span>
+    <span class="chip {{ rag_chip.get(it.rag, 's-w') }}">{{ pc|format(it.act * 100) }}</span></div></summary>
+  <div class="tw"><table class="lz sheet prg-t">
+    <thead><tr><th>{{ tr('Step', lang) }}</th><th>{{ tr('Weight %', lang) }}</th><th>{{ tr('Planned start', lang) }}</th><th>{{ tr('Planned finish', lang) }}</th>
+      <th>{{ tr('Actual %', lang) }}</th><th>{{ tr('Forecast / actual finish', lang) }}</th><th>{{ tr('Planned % today', lang) }}</th><th>{{ tr('Delay', lang) }}</th><th>{{ tr('Comment', lang) }}</th></tr></thead>
+    <tbody>{% for s in it.steps %}{% set n = 'st-' ~ it.p.id ~ '-' ~ s.key ~ '-' %}<tr>
+      <td>{{ s.label }}</td>
+      <td>{% if edit %}<input type="number" step="any" name="{{ n }}w" value="{{ s.w|qty }}" style="width:64px">{% else %}{{ s.w|qty }}{% endif %}</td>
+      <td>{% if edit %}<input type="date" name="{{ n }}bs" value="{{ s.bs.isoformat() if s.bs else '' }}">{% else %}{{ s.bs.strftime('%d.%m.%Y') if s.bs else '–' }}{% endif %}</td>
+      <td>{% if edit %}<input type="date" name="{{ n }}bf" value="{{ s.bf.isoformat() if s.bf else '' }}">{% else %}{{ s.bf.strftime('%d.%m.%Y') if s.bf else '–' }}{% endif %}</td>
+      <td class="nowrap">{% if edit %}<input type="number" step="any" min="0" max="100" name="{{ n }}act" value="{{ (s.act * 100)|round(1) if s.manual else '' }}" placeholder="{{ ((s.auto * 100)|round(1)) if s.auto is not none else '—' }}" style="width:72px">
+        {% else %}<b>{{ '%.0f%%'|format(s.act * 100) }}</b>{% endif %}
+        {% if s.manual %}<span class="chip s-w" title="Поправлено вручную">вручную</span>{% elif s.auto is not none %}<span class="chip s-i" title="Из базы: отметки, журналы, ITP">AUTO</span>{% else %}<span class="chip s-p" title="В базе нет данных — заполните вручную">нет данных</span>{% endif %}</td>
+      <td>{% if edit %}<input type="date" name="{{ n }}ff" value="{{ s.ff.isoformat() if s.ff else '' }}">{% else %}{{ s.ff.strftime('%d.%m.%Y') if s.ff else '–' }}{% endif %}</td>
+      <td>{{ '%.0f%%'|format(s.plan * 100) if s.plan is not none else '–' }}</td>
+      <td>{{ '%+d'|format(s.delay) if s.delay is not none else '–' }}</td>
+      <td>{% if edit %}<input type="text" name="{{ n }}note" value="{{ s.note }}" maxlength="300">{% else %}{{ s.note }}{% endif %}</td>
+    </tr>{% endfor %}</tbody></table></div>
+</details>
+{% endfor %}
+{% endif %}
+
+<h2>{{ tr('Done this period', lang) }} · {{ tr('Next period', lang) }} · {{ tr('Problems and actions', lang) }}</h2>
+{% set txt = r.text.get(lang, {}) %}
+<div class="prg-cols">
+  {% for k, label in [('done', 'Done this period'), ('next', 'Next period'), ('prob', 'Problems and actions')] %}
+  <div class="ocard"><b>{{ tr(label, lang) }}</b>
+    {% if edit %}<textarea name="txt-{{ k }}" rows="5" maxlength="3000">{{ txt.get(k, '') }}</textarea>
+    {% else %}<p class="prg-txt">{{ txt.get(k, '') or '—' }}</p>{% endif %}</div>{% endfor %}
+</div>
+{% if edit %}<p class="mu sm">Тексты хранятся отдельно для каждого языка ({{ lang|upper }} сейчас). <label><input type="checkbox" name="hist" value="1"> сохранить текущий факт в историю S-кривой</label></p>{% endif %}
+</form>
+<details class="help-d"><summary>Откуда берутся проценты «AUTO»</summary><p class="mu sm">Проектирование — передача чертежей и конструктор в ITP; закупка и
+  поступление — заказ и приёмка деталей ВК (если их нет — 100% после запуска заготовки); изготовление — выполненные работы
+  маршрута; финальная инспекция — журнал ОТК; контроль по ITP — закрытые пункты ITP; документация — Q-Docu; упаковка и
+  отгрузка — модуль «Отгрузка». Плановые даты — из «Плановых дат» части проекта и срока отгрузки в файле. Любое значение
+  можно поправить вручную.</p></details>
+{% endblock %}
