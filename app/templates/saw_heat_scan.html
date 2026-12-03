@@ -1,0 +1,54 @@
+{% extends "layout.html" %}
+{# «Плавки из папки (сканы)» пилы (04.12.2026, app/heat_saw.py): рукопись распознаётся неточно, поэтому программа показывает
+   «как прочитано» и пишет только строки с галочкой «да». #}
+{% block title %}Плавки пилы из сканов · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="crumb"><a href="{{ url_for('blk.station_page', sid='saw') }}">Пила</a> › Плавки из сканов</div>
+<div class="ord-head"><h1>Плавки пилы из сканов</h1>
+  <span class="mu">Папка: {{ source }} · PDF: {{ n_files }} · проверьте по скану, отметьте «да» и нажмите «Записать» — без этого ничего не меняется</span></div>
+{% if n_left %}<section class="ocard st-act"><div class="ocard-top"><div class="ocard-name">
+  <b>Прочитано не всё.</b> Осталось файлов: {{ n_left }}. Нажмите «Плавки из папки» ещё раз — прочитанные запомнены, продолжится с остального.</div></div></section>{% endif %}
+
+{% set sug = rows|selectattr('suggest')|list %}{% set other = rows|rejectattr('suggest')|list %}
+<div class="stat-pills">
+  <span class="sp-i"><b>{{ n_cand }}</b> строк с нашими заказами</span>
+  <span class="sp-i"><b>{{ n_sug }}</b> можно записать (по галочке)</span>
+  <span class="sp-i"><b>{{ sug|length - n_sug }}</b> уже есть</span>
+  <span class="sp-i"><b>{{ other|length }}</b> не подходит</span>
+  <span class="sp-i"><b>{{ errors|length }}</b> PDF не прочитано</span>
+</div>
+
+{% if sug %}
+<h2>Найдено — отметьте «да» там, где совпало со сканом</h2>
+<form method="post" action="{{ url_for('blk.saw_heat_scan_apply', token=token) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="tw"><table class="lz sheet">
+  <thead><tr><th>Да</th><th>Файл</th><th>Как прочитано</th><th>№ заказа</th><th>Nr ком.</th><th>Позиция</th><th>Плавка</th><th>Сейчас</th><th>Сомнение</th></tr></thead>
+  <tbody>{% for r in sug %}<tr>
+    <td>{% if r.action == 'уже есть' %}<span class="chip">уже есть</span>{% else %}<input type="checkbox" name="confirm" value="{{ r.op_id }}|{{ r.heat }}">{% endif %}</td>
+    <td class="mu sm">{{ r.file }}</td><td class="sm">{{ r.line }}</td><td>{{ r.proj }}</td><td><b>{{ r.nr }}</b></td><td>{{ r.code }}</td>
+    <td><b>{{ r.heat }}</b></td><td class="mu">{{ r.current or '—' }}</td><td class="sm">{{ r.why }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if n_sug %}<p><button class="btn">Записать отмеченные</button>
+  <a class="btn sec" href="{{ url_for('blk.station_page', sid='saw') }}">Отмена</a></p>{% endif %}
+</form>
+{% endif %}
+
+{% if other %}
+<h2>Не подходит</h2>
+<div class="tw"><table class="lz sheet">
+  <thead><tr><th>Файл</th><th>Как прочитано</th><th>№ заказа</th><th>№ позиции</th><th>Плавка</th><th>Почему</th></tr></thead>
+  <tbody>{% for r in other %}<tr>
+    <td class="mu sm">{{ r.file }}</td><td class="sm">{{ r.line }}</td><td>{{ r.proj }}</td><td>{{ r.nr or r.pos }}</td><td>{{ r.heat }}</td><td class="sm">{{ r.why }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+
+{% if errors %}
+<h2>PDF не прочитаны</h2>
+<ul class="sm">{% for name, why in errors %}<li><b>{{ name }}</b> — {{ why }}</li>{% endfor %}</ul>
+{% endif %}
+
+{% if not rows %}<div class="tw"><div class="empty">В сканах не найдено строк с номерами заказов, у которых есть работа пилы (П).</div></div>
+<p><a class="btn sec" href="{{ url_for('blk.station_page', sid='saw') }}">Назад к ведомости</a></p>{% endif %}
+{% endblock %}

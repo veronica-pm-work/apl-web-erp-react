@@ -448,3 +448,32 @@ def test_folder_scan_reads_all_files_in_portions_with_cache(app, tmp_path, monke
     assert len(calls) == 3 and "Прочитано" not in h3
     c.post(f"/laser/project/{p.id}/heat-scan")
     assert len(calls) == 3  # всё в кэше
+
+
+def test_free_named_sheets_are_suggested_by_properties(app, tmp_path):
+    """Листы без номера заказа в названии («5-14307.pdf», деталь «200X144») + PriceReport «-1» (04.12.2026): берутся из папки
+    по толщине и марке, плавка листа (NestName 439040) ПРЕДЛАГАЕТСЯ единственной позиции с теми же материалом, толщиной и
+    размерами; две одинаковые позиции — неоднозначно; без «да» не пишется."""
+    import re
+    import shutil
+
+    p = make_project()
+    for nr, blank in (("301", "200*144"), ("302", "30*30"), ("303", "30*30")):
+        c_ = Component(nr=nr, code=f"C-{nr}", material="Plate EN10028-7 1.4307 s5", blank=blank, qty=1, row_order=int(nr))
+        c_.ops.append(ComponentOperation(code="ЛР", code_raw="ЛР", seq=1, qty_plan=1))
+        p.products[0].components.append(c_)
+    db.session.commit()
+    add_user("master", ROLE_BLANK)
+    c = login(app, "master")
+    shutil.copy("tests/fixtures/nest_free_5-14307.pdf", tmp_path / "5-14307.pdf")
+    shutil.copy("tests/fixtures/nest_free_5-14307-1.pdf", tmp_path / "5-14307-1.pdf")
+    c.post("/laser/heat-dir", data={"path": str(tmp_path), "project_id": p.id})
+    html = c.post(f"/laser/project/{p.id}/heat-scan").data.decode()
+    assert "439040" in html and "лист без номера заказа" in html and 'name="confirm"' in html
+    assert html.count("200X144") == 1  # раскрой и PriceReport одного листа — одна строка
+    assert op_of("301").record is None  # пока не подтверждено — не записано
+    token = re.search(r"heat-pdf/([0-9a-f]{32})", html).group(1)
+    val = re.search(r'name="confirm" value="([^"]+)"', html).group(1)
+    c.post(f"/laser/project/{p.id}/heat-pdf/{token}", data={"confirm": val})
+    assert op_of("301").record.heat_no == "439040"
+    assert not (op_of("302").record and op_of("302").record.heat_no)

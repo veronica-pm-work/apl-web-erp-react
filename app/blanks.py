@@ -15,6 +15,7 @@
   «Шаблоны модулей». Проверки на сервере в каждом обработчике.
 """
 import io
+import os
 import re
 from datetime import timedelta
 
@@ -286,6 +287,12 @@ def _status(r) -> str:
     return "wait" if r["waits"] else "ready"
 
 
+def _saw_dir() -> str:
+    from .heat_saw import folder
+
+    return folder()
+
+
 @bp.get("/blanks/<sid>")
 @login_required  # модуль участка (его id = sid) проверяет _station_or_404
 def station_page(sid):
@@ -307,7 +314,7 @@ def station_page(sid):
                     .join(ComponentOperation, ComponentOperation.component_id == Component.id)
                     .filter(ComponentOperation.code.in_(list(st["codes"]))).distinct()} - launched
     ctx = {"st": st, "sid": sid, "parts": parts, "show_archive": show_archive, "waiting_launch": len(not_launched),
-           "archive_days": ARCHIVE_AFTER_DAYS,
+           "archive_days": ARCHIVE_AFTER_DAYS, "saw_dir": _saw_dir() if sid == "saw" else "",
            "archived_count": len([p for p in totals if p in gone]) if see_archive else 0}
     if not project_id:
         return render_template("station.html", project=None, **ctx)
@@ -462,6 +469,84 @@ def saw_xls_apply(token):
         data = json.load(fh)
     n = apply(plan(data["rows"])["rows"], current_user._get_current_object())
     flash(f"Записано плавок: {n}.", "success")
+    return redirect(url_for("blk.station_page", sid="saw"))
+
+
+@bp.post("/blanks/saw/heat-dir")
+@login_required
+def saw_heat_dir_set():
+    """Папка со сканами ведомости пилы (одна на всех; сервер читает её у себя на диске)."""
+    from .heat_saw import set_folder
+
+    _station_or_404("saw")
+    if not can_edit("saw", "heat"):
+        abort(403)
+    path = request.form.get("path", "").strip().strip('"')
+    if path and not os.path.isdir(path):
+        flash(f"Папка «{path}» не найдена на сервере.", "danger")
+        return redirect(url_for("blk.station_page", sid="saw"))
+    set_folder(path)
+    flash("Папка со сканами пилы сохранена." if path else "Папка со сканами пилы убрана.", "success")
+    return redirect(url_for("blk.station_page", sid="saw"))
+
+
+@bp.post("/blanks/saw/heat-scan")
+@login_required
+def saw_heat_scan():
+    """«⟳ Плавки из папки (сканы)»: PDF-сканы ведомости пилы → предпросмотр «как прочитано» с галочками (app/heat_saw.py)."""
+    import json
+    import uuid
+
+    from .heat_pdf import parse_many
+    from .heat_saw import CACHE_FILE, folder, parse_scan, plan, scan_paths
+    from .production_store import uploads_dir
+
+    _station_or_404("saw")
+    if not can_edit("saw", "heat"):
+        abort(403)
+    root = folder()
+    if not root or not os.path.isdir(root):
+        flash("Папка со сканами пилы не задана или недоступна — укажите её над ведомостью.", "warning")
+        return redirect(url_for("blk.station_page", sid="saw"))
+    paths = scan_paths(root)
+    if not paths:
+        flash(f"В папке «{root}» нет PDF.", "warning")
+        return redirect(url_for("blk.station_page", sid="saw"))
+    parsed, n_left = parse_many(paths, parser=parse_scan, cache_file=CACHE_FILE)
+    token = uuid.uuid4().hex
+    with open(os.path.join(uploads_dir("sawscan", token), "parsed.json"), "w", encoding="utf-8") as fh:
+        json.dump(parsed, fh, ensure_ascii=False)
+    result = plan(parsed)
+    return render_template("saw_heat_scan.html", token=token, source=root, n_files=len(paths), n_left=n_left,
+                           errors=[(p["name"], p["error"]) for p in parsed if p.get("error")],
+                           n_sug=sum(1 for r in result["rows"] if r.get("suggest") and r["action"] != "уже есть"),
+                           **result)
+
+
+@bp.post("/blanks/saw/heat-scan/<token>")
+@login_required
+def saw_heat_scan_apply(token):
+    """«Записать» отмеченное: сопоставление пересчитывается по текущим данным; пишутся только строки с галочкой «да»."""
+    import json
+    import shutil
+
+    from .heat_pdf import apply
+    from .heat_saw import plan
+    from .production_store import uploads_dir
+
+    _station_or_404("saw")
+    if not can_edit("saw", "heat") or not re.fullmatch(r"[0-9a-f]{32}", token):
+        abort(403)
+    folder = uploads_dir("sawscan", token)
+    path = os.path.join(folder, "parsed.json")
+    if not os.path.exists(path):
+        flash("Предпросмотр устарел — нажмите «Плавки из папки» ещё раз.", "warning")
+        return redirect(url_for("blk.station_page", sid="saw"))
+    with open(path, encoding="utf-8") as fh:
+        parsed = json.load(fh)
+    n = apply(plan(parsed)["rows"], current_user._get_current_object(), confirmed=request.form.getlist("confirm"))
+    shutil.rmtree(folder, ignore_errors=True)
+    flash(f"Записано плавок пилы: {n}.", "success" if n else "warning")
     return redirect(url_for("blk.station_page", sid="saw"))
 
 

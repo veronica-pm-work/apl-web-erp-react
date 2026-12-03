@@ -19,6 +19,14 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label class="btn sec">⇪ Ведомость пилы (Excel)<input type="file" name="file" accept=".xlsx" hidden onchange="this.form.submit()"></label>
   <span class="mu sm">плавки из ведомости приёма-передачи (перенос со сканов) — сначала предпросмотр</span></form>
+<form method="post" action="{{ url_for('blk.saw_heat_dir_set') }}" class="inl" style="margin:0 0 10px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="text" name="path" value="{{ saw_dir }}" placeholder="Папка со сканами, например P:\DB\PDF\Pila" style="width:340px">
+  <button class="btn sec bsm">Сохранить папку</button></form>
+{% if saw_dir %}<form method="post" action="{{ url_for('blk.saw_heat_scan') }}" class="inl" style="margin:0 0 10px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="btn">⟳ Плавки из папки (сканы)</button>
+  <span class="mu sm">программа ищет в сканах наши заказы и плавки — сначала предпросмотр, пишется только то, что вы отметили</span></form>{% endif %}
 {% endif %}
 {% if waiting_launch and not show_archive %}<p class="mu" style="margin:0 0 10px">Ещё не запущено мастером: {{ waiting_launch }}.</p>{% endif %}
 {% for p, s in parts %}

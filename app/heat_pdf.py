@@ -84,6 +84,16 @@ def _col(header, *names):
     return None
 
 
+def _free_part(name: str, size: str):
+    """Деталь листа без номера заказа в названии (04.12.2026): имя — по размеру («200X144») или любое; Nr ком. не известен «?»,
+    позиция ищется по материалу, толщине и размерам. Остаток листа (в имени дата) и итоги (нет размера) — не детали."""
+    name = (name or "").strip()
+    sm = SIZE_RE.match((size or "").replace(" ", ""))
+    if not name or DATE_RE.search(name) or not sm:
+        return None
+    return {"raw": name, "proj": None, "nrs": ["?"], "dims": (_f(sm.group(1)), _f(sm.group(2)))}
+
+
 def _cyp_part(name: str, size: str):
     m = CYP_NAME_RE.match(name.replace(" ", ""))
     if not m:
@@ -96,6 +106,7 @@ def _cyp_part(name: str, size: str):
 def _parse_cypnest(res: dict, pages_tables: list, pages_text: list, name: str) -> bool:
     """Отчёт CypNest: True, если найдена таблица TaskName (дальше — только этот разбор)."""
     task = None
+    free_task, free_parts = None, []  # лист без «заказ-проект-…» в TaskName («-5-1,4307»)
     plates, parts_all, by_plate = [], [], {}
     last_part = None  # (ширина, head) таблицы деталей — её продолжение на следующей странице идёт без заголовка
     for text, tables in zip(pages_text, pages_tables):
@@ -113,6 +124,8 @@ def _parse_cypnest(res: dict, pages_tables: list, pages_text: list, name: str) -
                 m = TASK_RE.match(_cell(t[1][_col(head, "taskname")]).replace(" ", ""))
                 if m:
                     task = m
+                elif free_task is None:
+                    free_task = (head, t[1])
             c = _col(head, "nestname")
             if c is not None:
                 for row in t[1:]:
@@ -127,14 +140,20 @@ def _parse_cypnest(res: dict, pages_tables: list, pages_text: list, name: str) -
                 if per_plate:
                     page_plate = next((x for x in pm if x in plates), None) or (pm[0] if pm else None)
                 for row in t[1:]:
-                    part = _cyp_part(_cell(row[c]) if c < len(row) else "",
-                                     _cell(row[cs]) if cs is not None and cs < len(row) else "")
+                    pname = _cell(row[c]) if c < len(row) else ""
+                    psize = _cell(row[cs]) if cs is not None and cs < len(row) else ""
+                    part = _cyp_part(pname, psize)
                     if not part:
+                        fp = _free_part(pname, psize)
+                        if fp:
+                            free_parts.append(fp)
                         continue
                     if per_plate and page_plate:
                         by_plate.setdefault(page_plate, []).append(part)
                     else:
                         parts_all.append(part)
+    if task is None and free_task is not None:
+        return _finish_free(res, free_task, plates, free_parts)
     if task is None:
         return False
     res.update(title=task.group(0), proj=f"{task.group(1)}/{task.group(2)}", thick=_f(task.group(3)),
@@ -161,6 +180,36 @@ def _parse_cypnest(res: dict, pages_tables: list, pages_text: list, name: str) -
         if heat:
             p["heat"] = heat
         res["parts"].append(p)
+    if not res["parts"]:
+        res["error"] = "в отчёте CypNest не найдено ни одной детали"
+    return True
+
+
+def _finish_free(res: dict, free_task, plates: list, free_parts: list) -> bool:
+    """Отчёт CypNest, где в TaskName нет «заказ-проект-…» (ручной раскрой «-5-1,4307», детали «200X144»): материал и толщина
+    — из таблицы задания, плавка — NestName листа, детали — по размерам. res["free"] = True: заказ неизвестен, плавка
+    только ПРЕДЛАГАЕТСЯ позиции с тем же материалом, толщиной и размерами (подтверждает человек)."""
+    head, row = free_task
+    mi, ti, ni = _col(head, "materials"), _col(head, "thickness", "thickness(mm)"), _col(head, "taskname")
+    if mi is None or ti is None or mi >= len(row) or ti >= len(row):
+        return False
+    gm = re.fullmatch(r"(\d[.,]\d{4}|[A-Za-z]{1,3}\d{3}[A-Za-z0-9]*)", _cell(row[mi]).replace(" ", ""))
+    tm = re.match(r"(\d+(?:[.,]\d+)?)", _cell(row[ti]))
+    if not gm or not tm:
+        return False
+    res.update(title=_cell(row[ni]) if ni is not None and ni < len(row) else "", proj="", thick=_f(tm.group(1)),
+               grade=gm.group(1).replace(",", "."), free=True)
+    if len(plates) != 1:
+        res["error"] = ("в отчёте без номера заказа нет номера плавки (NestName)" if not plates else
+                        "в отчёте без номера заказа несколько листов — плавку детали не определить")
+        return True
+    res["heat"] = plates[0]
+    seen = set()
+    for p in free_parts:
+        key = (p["raw"], p["dims"])
+        if key not in seen:
+            seen.add(key)
+            res["parts"].append(p)
     if not res["parts"]:
         res["error"] = "в отчёте CypNest не найдено ни одной детали"
     return True
@@ -273,6 +322,7 @@ def parse_oxps(path: str, name: str) -> dict:
 # ---------------------------------------------------------------- папка с отчётами раскроя (кнопка «Плавки из папки»)
 
 CACHE_FILE = "heatpdf_cache.json"  # instance/: результат разбора каждого PDF (путь + размер + время) — повторно не читаются
+CACHE_VERSION = 2                  # поднимать, когда меняется разбор PDF (старые результаты в кэше не годятся)
 SCAN_BUDGET = 60.0                 # секунд на один нажатие «Плавки из папки»; остальное — следующим нажатием
 
 
@@ -284,7 +334,7 @@ def _cache_path() -> str:
     return os.path.join(current_app.instance_path, CACHE_FILE)
 
 
-def parse_many(paths, budget=None):
+def parse_many(paths, budget=None, parser=None, cache_file=None):
     """Разбор PDF папки с запоминанием: уже читанные (тот же размер и время) берутся из кэша; новые читаются, пока не
     выйдет `budget` секунд (хотя бы один файл за раз). → (разобранные, сколько ещё не прочитано)."""
     import json
@@ -292,10 +342,14 @@ def parse_many(paths, budget=None):
     import time
 
     budget = SCAN_BUDGET if budget is None else budget
+    parser = parser or parse_pdf
+    cpath = os.path.join(os.path.dirname(_cache_path()), cache_file) if cache_file else _cache_path()
     try:
-        with open(_cache_path(), encoding="utf-8") as fh:
+        with open(cpath, encoding="utf-8") as fh:
             cache = json.load(fh)
     except (OSError, ValueError):
+        cache = {}
+    if cache.get("__v") != CACHE_VERSION:
         cache = {}
     t0, new, left, parsed = time.monotonic(), 0, 0, []
     for p in paths:
@@ -311,19 +365,21 @@ def parse_many(paths, budget=None):
         if new and time.monotonic() - t0 > budget:
             left += 1
             continue
-        res = parse_pdf(p, os.path.basename(p))
+        res = parser(p, os.path.basename(p))
         cache[p] = {"sig": sig, "res": res}
         parsed.append(res)
         new += 1
     if new:
+        cache["__v"] = CACHE_VERSION
         try:
-            with open(_cache_path(), "w", encoding="utf-8") as fh:
+            with open(cpath, "w", encoding="utf-8") as fh:
                 json.dump(cache, fh, ensure_ascii=False)
         except OSError:
             pass
     return parsed, left
 
 DIR_SETTING = "laser.heat_pdf_dir"
+FREE_RE = re.compile(r"^-?(\d+(?:[.,]\d+)?)[-_ ](?:1[.,]?)?(\d{4})(?!\d)")  # «5-14307.pdf», «5-4307-23.05.2025-439040.pdf»
 FILE_RE = re.compile(r"^(\d{5})-(\d+(?:\.\d+)?)-(\d+(?:[.,]\d+)?)-(\d[.,]\d{4}|[A-Za-z]{1,3}\d{3}[A-Za-z0-9]*)")
 
 
@@ -359,11 +415,18 @@ def scan_folder(project, root: str):
         _, grade, thick = parse_material(op.component.material)
         if thick is not None and grade:
             sheets.add((round(thick, 2), grade.replace(",", ".")))
-    own, shared, skipped = [], [], []
+    own, shared, free, skipped = [], [], [], []
     for base, _dirs, files in os.walk(root):
         for name in sorted(files):
             m = FILE_RE.match(name)
-            if not name.lower().endswith(".pdf") or not m:
+            if not name.lower().endswith(".pdf"):
+                continue
+            if not m:  # лист без номера заказа в имени файла (04.12.2026): берём, если толщина и марка есть в ведомости
+                fm = FREE_RE.match(name)
+                if fm:
+                    fkey = (round(_f(fm.group(1)), 2), "1." + fm.group(2))
+                    if any(t == fkey[0] and same_grade(g, fkey[1]) for t, g in sheets):
+                        free.append(os.path.join(base, name))
                 continue
             mine = m.group(1) == order and m.group(2) == frac
             key = (round(_f(m.group(3)), 2), m.group(4).replace(",", "."))
@@ -371,7 +434,7 @@ def scan_folder(project, root: str):
                 (own if mine else shared).append(os.path.join(base, name))
             elif mine:
                 skipped.append((name, f"в ведомости нет деталей из листа {key[0]:g} мм {key[1]}"))
-    return own + shared, skipped
+    return own + shared + free, skipped
 
 
 # ---------------------------------------------------------------- сопоставление с ведомостью
@@ -504,13 +567,23 @@ def plan(project, parsed: list, quiet_foreign: bool = False, station: str = "las
     by_nr = {}
     for op in _ops_of(project, station):
         by_nr.setdefault(str(op.component.nr).strip().lstrip("0") or "0", []).append(op)
-    rows, skipped, done = [], [], set()
+    rows, skipped, done, free_seen = [], [], set(), set()
     own_prefix = project.number.split()[0].replace("/", "-") + "-"
     for pdf in parsed:
         if quiet_foreign and pdf["error"] and not pdf["name"].startswith(own_prefix):
             continue
         if pdf["error"]:
             skipped.append((pdf["name"], pdf["error"]))
+            continue
+        if pdf.get("free"):  # лист без номера заказа: плавку предлагает только _suggest_by_properties (см. ниже)
+            for part in pdf["parts"]:
+                key = (pdf["heat"], part["raw"], tuple(part["dims"] or ()))
+                if key in free_seen:  # раскрой и PriceReport «-1» одного листа — одна строка
+                    continue
+                free_seen.add(key)
+                rows.append({"file": pdf["name"], "raw": part["raw"], "nr": "?", "heat": pdf["heat"], "op_id": None,
+                             "code": "", "ok": False, "action": "", "free": True,
+                             "why": "нет позиции Nr ком. ? (лист без номера заказа в названии)"})
             continue
         pnum = project.number.split()[0]
         mine = [p for p in pdf["parts"] if (p["proj"] or pdf["proj"]) == pnum]
@@ -573,6 +646,7 @@ def plan(project, parsed: list, quiet_foreign: bool = False, station: str = "las
                     rows.append({**base, "op_id": op.id, "code": comp.code, "current": cur, "ok": not why,
                                  "why": "; ".join(why), "action": action, "track": track, "suggest": bool(track)})
     _suggest_by_properties(project, rows, parsed, station)
+    rows[:] = [r for r in rows if not (r.get("free") and not r.get("op_id"))]  # листы без заказа, не нашедшие позицию, — не шум
     miss = missing_positions(project, rows, station)
     return {"rows": rows, "skipped_files": skipped, "missing": miss,
             "missing_n": sum(len(g["positions"]) for g in miss)}
