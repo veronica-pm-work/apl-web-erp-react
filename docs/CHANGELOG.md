@@ -1,5 +1,5 @@
 ## 03.12.2026 — Трубный лазер: неверный путь Tesseract больше не даёт «FileNotFoundError: WinError 2»
-- `heat_tube._tesseract`: путь из `TESSERACT_CMD` проверяется; не найден или не запускается — используется rapidocr (`requirements-ocr.txt`), а если нет и его — понятное сообщение. Затронуто: `app/heat_tube.py`, тест `tests/test_heat_pdf.py`. Разделы: `docs/05` раздел 47 без изменений.
+- `heat_tube._tesseract`: путь из `TESSERACT_CMD` проверяется; не найден или не запускается — используется rapidocr (`requirements-ocr.txt`), а если нет и его — понятное сообщение. Затронуто: `app/heat_tube.py`, тест `tests/test_heat_pdf.py`. Проверено на практике: после установки второго распознавателя `python -m pip install rapidocr-onnxruntime` PDF труб читаются (7 деталей проекта 25075/01). Разделы: `docs/05` раздел 47 без изменений, `docs/11_manual` (трубный лазер) — добавлена заметка.
 
 ## 03.12.2026 — DXF технолога: раскрой по толщине и марке разрезается на детали, загрузка в карточку, ZIP одним файлом
 - Страница проекта (технолог): «↑ DXF» и «↓ DXF одним ZIP» (`prod.tech_dxf_upload`, `prod.tech_dxf_zip`) — без запуска в производство.
