@@ -506,3 +506,14 @@ def test_tube_near_grade_suggestion(app):
     assert by["184"]["suggest"] and by["184"]["track"] == 5 and not by["184"]["ok"] and by["184"]["action"] == "записать"
     assert by["178"]["suggest"] and by["178"]["track"] == 6 and by["190"]["track"] == 6  # размер другой / марка не соседняя — расходится, решает оператор
     assert apply(res["rows"], None, confirmed=[row_key(by["184"])]) == 1
+
+
+def test_plate_heat_from_remnant_name():
+    """Остаток листа CypNest («5-4307-28.08.2025-524121», иногда « L2»): плавка исходного листа стоит после даты;
+    имя только с датой и пустое имя — не плавка."""
+    from app.heat_pdf import plate_heat
+
+    assert plate_heat("524121") == "524121"
+    assert plate_heat("5-4307-28.08.2025-524121") == "524121"
+    assert plate_heat("5-4307-27.08.2025-524121 L2") == "524121"
+    assert plate_heat("28.08.2025") == "" and plate_heat("5-4307-28.08.2025") == "" and plate_heat("") == ""

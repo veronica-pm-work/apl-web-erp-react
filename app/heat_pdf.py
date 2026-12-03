@@ -63,6 +63,22 @@ TASK_RE = re.compile(r"^(\d{5})-(\d+(?:\.\d+)?)-(\d+(?:[.,]\d+)?)-(\d[.,]\d{4}|[
 CYP_NAME_RE = re.compile(r"^(?:(\d{5})-(\d+(?:\.\d+)?)-?)?P-?P?(\d+(?:\.\d+)?(?:-\d+(?:\.\d+)?)*)(?:-?KG)?$", re.I)
 SIZE_RE = re.compile(r"^(\d+(?:[.,]\d+)?)\s*\*\s*(\d+(?:[.,]\d+)?)$")
 DATE_RE = re.compile(r"\d{1,2}\.\d{1,2}\.\d{4}")
+# Остаток листа CypNest: «5-4307-28.08.2025-524121» (толщина-марка-дата-плавка, иногда « L2») — плавка листа стоит ПОСЛЕ даты
+REMNANT_RE = re.compile(r"^\d+(?:[.,]\d+)?-[0-9A-Za-z]+-\d{1,2}\.\d{1,2}\.\d{4}-([A-Za-z0-9]{4,})(?:\s+L\d+)?$")
+
+
+def plate_heat(name: str) -> str:
+    """NestName листа → номер плавки или «». Имя с датой — не плавка, кроме остатка «<толщина>-<марка>-<дата>-<плавка>»:
+    раскрой по остатку (03.12.2026) несёт плавку исходного листа после даты."""
+    v = (name or "").strip()
+    if not v:
+        return ""
+    m = REMNANT_RE.match(v)
+    if m:
+        return m.group(1)
+    if DATE_RE.search(v) or not re.fullmatch(r"[A-Za-z0-9./-]+", v):
+        return ""
+    return v
 PLATE_PAGE_RE = re.compile(r"^(\S+)/\d+$", re.M)
 
 
@@ -130,8 +146,9 @@ def _parse_cypnest(res: dict, pages_tables: list, pages_text: list, name: str) -
             if c is not None:
                 for row in t[1:]:
                     v = _cell(row[c]) if c < len(row) else ""
-                    if v and not DATE_RE.search(v) and re.fullmatch(r"[A-Za-z0-9./-]+", v) and v not in plates:
-                        plates.append(v)
+                    hv = plate_heat(v)
+                    if hv and hv not in plates:
+                        plates.append(hv)
             c = _col(head, "partname")
             last_part = (len(head), head) if c is not None else None
             if c is not None:
