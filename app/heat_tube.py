@@ -416,6 +416,8 @@ def plan(project, parsed: list) -> dict:
                         # материал (марка) совпал, Nr совпал; расходятся размер (одно число, но не диаметр) и/или длина чуть шире допуска
                         if _only_wall_differs(desc, comp):
                             track = 2 if any(w.startswith("размер") for w in why) else 3
+                    if why and not track:
+                        track = 6  # позиция по Nr есть, но материал / размер / длина расходятся с ведомостью — решает оператор
                     cur = op.record.heat_no if op.record else ""
                     have = [h.strip() for h in (cur or "").split(";") if h.strip()]
                     action = ""

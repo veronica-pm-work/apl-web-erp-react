@@ -386,9 +386,9 @@ def test_tube_wall_and_length_suggestions(app):
     assert all(x["suggest"] and not x["ok"] for x in rows.values()) and rows["28"]["track"] == 2
     assert apply(res["rows"], None) == 0
     assert apply(res["rows"], None, confirmed=[row_key(rows["28"])]) == 1
-    # другой диаметр — не предлагается
+    # другой диаметр — тоже предлагается, но как «расходится с ведомостью» (дорожка 6), оператор решает сам
     r2 = parse_text("25075-01 P235GH 26.9x3.2 H-111\n25075-01-28 1 123,00mm\n", "t.pdf")
-    assert not plan(p, [r2])["rows"][0]["suggest"]
+    assert plan(p, [r2])["rows"][0]["track"] == 6
 
 
 def test_tube_two_pipes_in_one_report(app):
@@ -481,7 +481,7 @@ def test_free_named_sheets_are_suggested_by_properties(app, tmp_path):
 
 def test_tube_near_grade_suggestion(app):
     """Трубы 25075/01 (03.12.2026): размер тот же, марка соседняя (в PDF 1.4307 = 304L, в ведомости 1.4301 = 304) —
-    предлагается с галочкой (дорожка 5); другой размер (26.9x2.6 против 33.7*3.2) или несоседняя марка — не предлагается."""
+    предлагается с галочкой (дорожка 5); другой размер (26.9x2.6 против 33.7*3.2) или несоседняя марка — тоже предлагается, но как «расходится с ведомостью» (дорожка 6, подсветка)."""
     from app.heat_pdf import apply, row_key
     from app.heat_tube import parse_text, plan
 
@@ -504,5 +504,5 @@ def test_tube_near_grade_suggestion(app):
     res = plan(p, [parse_text(txt, "x.pdf")])
     by = {r["nr"]: r for r in res["rows"]}
     assert by["184"]["suggest"] and by["184"]["track"] == 5 and not by["184"]["ok"] and by["184"]["action"] == "записать"
-    assert not by["178"]["suggest"] and not by["190"]["suggest"]  # размер другой / марка не соседняя
+    assert by["178"]["suggest"] and by["178"]["track"] == 6 and by["190"]["track"] == 6  # размер другой / марка не соседняя — расходится, решает оператор
     assert apply(res["rows"], None, confirmed=[row_key(by["184"])]) == 1
