@@ -32,8 +32,17 @@ def index():
 
     arch = request.args.get("arch") == "1"
     closed, shown = completed_project_ids(), archive_visible_ids()
+    from sqlalchemy.orm import selectinload
+
+    from .models import Component, ComponentOperation, Product
+
     rows = []
-    for p in Project.query.order_by(Project.number):
+    # одной выборкой: проекты → изделия → позиции → работы → записи плавок (раньше — по запросу на каждую строку: ~29 000
+    # запросов на 60 проектов, страница считалась секундами; 04.12.2026)
+    projects = Project.query.options(selectinload(Project.products).selectinload(Product.components)
+                                     .selectinload(Component.ops).selectinload(ComponentOperation.record)
+                                     ).order_by(Project.number)
+    for p in projects:
         if not p.products or p.release is None:
             continue
         if (p.id in closed) != arch or (arch and p.id not in shown):

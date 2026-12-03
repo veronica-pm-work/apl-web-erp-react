@@ -17,10 +17,10 @@
       <div class="mu sm">{% for pr in p.products %}{{ pr.name or pr.code }}{{ ', ' if not loop.last }}{% endfor %}</div></td>
     <td>{% if st.complete %}<span class="chip s-d">{{ st.filled }} из {{ st.total }}</span>{% else %}<span class="chip s-p">{{ st.filled }} из {{ st.total }}</span>{% endif %}</td>
     <td class="sm">
-      {% if st.heats %}<span class="chip {{ 's-d' if st.cert_have|length == st.heats|length else 's-p' }}" title="Плавок в ведомостях участков: {{ st.heats|length }}">{{ st.cert_have|length }} из {{ st.heats|length }} плавок</span>
-        {% for c in p.heat_certs %}<div><a class="lnk" href="{{ url_for('heatinsp.cert_file', cert_id=c.id) }}" target="_blank" title="{{ c.original_name }}">{{ c.heat_no }}</a>
-          {% if can_sign %}<form method="post" action="{{ url_for('heatinsp.cert_delete', cert_id=c.id) }}" class="inl" onsubmit="return confirm('Открепить сертификат от плавки {{ c.heat_no }}?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="lnk sm" title="Открепить">✕</button></form>{% endif %}</div>{% endfor %}
-        {% set missing = st.heats|reject('in', st.cert_have)|list %}{% if missing %}<div class="mu sm">без сертификата: {{ missing|join(', ') }}</div>{% endif %}
+      {% if st.heats %}{% set have = st.cert_have|length %}{% set miss = st.heats|length - have %}
+        <div class="cert-sum" title="Плавок в ведомостях участков: {{ st.heats|length }}. Перечень — в карточке части проекта.">
+          <span class="chip s-d">{{ have }} с сертификатом</span>
+          <span class="chip {{ 's-p' if miss else 's-d' }}">{{ miss }} без сертификата</span></div>
       {% else %}<span class="mu sm">плавок в ведомостях участков пока нет</span>{% endif %}
       {% if can_sign and st.heats %}<form method="post" action="{{ url_for('heatinsp.certs_upload', project_id=p.id) }}" enctype="multipart/form-data" class="inl">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
