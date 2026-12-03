@@ -142,7 +142,7 @@ def test_master_issues_checked_parts_to_brigade(app, sent):
     qc.post(f"/projects/{p.id}/inspect", data={"no_protocol": "1", "part_ids": a, "at": "2026-11-19T10:00"})
     # у мастера — раздел с проверенными ОТК деталями: только A-1 (C-3 ещё на контроле)
     page = master.get("/iss").data.decode()
-    assert "Выдача ВК в бригаду" in page and "A-1" in page and "C-3" not in page
+    assert "Отправка и выдача ВК" in page and "A-1" in page and "C-3" not in page
     assert "Отданы в бригаду</button>" in page and "Отдать всё по P-1" in page
     # непроверенную деталь отдать нельзя
     master.post(f"/projects/{p.id}/issue", data={"part_ids": b, "at": "2026-11-19T11:00"})

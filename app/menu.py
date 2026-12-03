@@ -98,7 +98,7 @@ MODULES = [
     {"id": "acc", "sec": VK_SEC, "t": "Приёмка ВК по количеству", "endpoint": "main.acc", "counter": "acc"},
     {"id": "qc", "sec": VK_SEC, "t": "Контроль качества ВК", "endpoint": "main.qc", "counter": "qc"},
     {"id": "qcres", "sec": VK_SEC, "t": "Результаты контроля ВК", "endpoint": "main.qc_results"},
-    {"id": "iss", "sec": VK_SEC, "t": "Выдача ВК в бригаду", "endpoint": "main.iss", "counter": "iss"},
+    {"id": "iss", "sec": VK_SEC, "t": "Отправка и выдача ВК", "endpoint": "main.iss", "counter": "iss"},
     # склад: покупные (ПК) и поставка заказчика (ПЗ) — «получено на склад»
     {"id": "buy", "sec": "Склад", "t": "Приёмка покупных (ПК)", "endpoint": "ext.receipt", "args": {"kind": "buy"},
      "counter": "buy"},
