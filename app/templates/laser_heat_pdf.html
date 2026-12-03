@@ -50,7 +50,7 @@
     <tbody>{% for r in sugg %}<tr>
       <td>{% if r.action == 'уже есть' %}<span class="chip">уже есть</span>{% else %}<input type="checkbox" name="confirm" value="{{ r.op_id }}|{{ r.heat }}">{% endif %}</td>
       <td class="sm">{{ r.file }}</td><td>{{ r.raw }}</td><td><b>{{ r.found_nr or r.nr }}</b> {{ r.code }}</td><td><b>{{ r.heat }}</b></td>
-      <td class="sm">{{ r.track }} — {{ {2:'материал/размер чуть не тот',3:'размеры чуть шире допуска',4:'Nr не найден, деталь одна подходящая'}[r.track] }}</td>
+      <td class="sm">{{ r.track }} — {{ {2:'материал/размер чуть не тот',3:'размеры чуть шире допуска',4:'Nr не найден, деталь одна подходящая',5:'марка соседняя (304 / 304L)'}[r.track] }}</td>
       <td class="sm">{{ r.why }}</td></tr>{% endfor %}</tbody>
   </table></div>
 </section>

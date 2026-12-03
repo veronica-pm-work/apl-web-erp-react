@@ -296,6 +296,18 @@ def _desc_check(desc: str, comp):
     return why
 
 
+# соседние марки (03.12.2026): 304 / 304L, 316 / 316L — отличаются одной буквой, трубу часто путают
+NEAR_GRADES = ({"1.4301", "1.4306", "1.4307"}, {"1.4401", "1.4404"})
+
+
+def _only_near_grade(desc: str, comp) -> bool:
+    """Марка из PDF не найдена в материале позиции, но в материале есть СОСЕДНЯЯ марка (304 ↔ 304L, 316 ↔ 316L)."""
+    mat = " ".join(filter(None, [comp.material, comp.name, getattr(comp, "mat_note", "")])).replace(",", ".")
+    have = {g.replace(",", ".") for g in GRADE_RE.findall(mat)}
+    miss = [g.replace(",", ".") for g in GRADE_RE.findall(desc) if g.replace(",", ".") not in mat]
+    return bool(miss) and all(any(g in grp and have & grp for grp in NEAR_GRADES) for g in miss)
+
+
 def _only_wall_differs(desc: str, comp) -> bool:
     """В размере отчёта не хватает не больше одного числа и это не диаметр (наибольшее число размера): обычно толщина стенки."""
     rest = re.sub(r"[A-Za-z]+\d+[A-Za-z0-9]*", " ", GRADE_RE.sub(" ", desc))  # без марок вида 1,4301 и P235GH
@@ -397,7 +409,10 @@ def plan(project, parsed: list) -> dict:
                     if len_bad:
                         why.append(f"длина: в ведомости «{comp.blank}», в PDF {part['length']:g} мм (допуск {TOL:g} мм)")
                     track = 0
-                    if why and desc and not any(w.startswith("материал") for w in why) and (not len_bad or len_near):
+                    if (why and desc and any(w.startswith("материал") for w in why) and not any(w.startswith("размер") for w in why)
+                            and (not len_bad or len_near) and _only_near_grade(desc, comp)):
+                        track = 5  # размер и длина те же, марка соседняя (304/304L) — предлагаем, решает человек
+                    elif why and desc and not any(w.startswith("материал") for w in why) and (not len_bad or len_near):
                         # материал (марка) совпал, Nr совпал; расходятся размер (одно число, но не диаметр) и/или длина чуть шире допуска
                         if _only_wall_differs(desc, comp):
                             track = 2 if any(w.startswith("размер") for w in why) else 3

@@ -477,3 +477,32 @@ def test_free_named_sheets_are_suggested_by_properties(app, tmp_path):
     c.post(f"/laser/project/{p.id}/heat-pdf/{token}", data={"confirm": val})
     assert op_of("301").record.heat_no == "439040"
     assert not (op_of("302").record and op_of("302").record.heat_no)
+
+
+def test_tube_near_grade_suggestion(app):
+    """Трубы 25075/01 (03.12.2026): размер тот же, марка соседняя (в PDF 1.4307 = 304L, в ведомости 1.4301 = 304) —
+    предлагается с галочкой (дорожка 5); другой размер (26.9x2.6 против 33.7*3.2) или несоседняя марка — не предлагается."""
+    from app.heat_pdf import apply, row_key
+    from app.heat_tube import parse_text, plan
+
+    op = Operation(code="ТЛ", code_raw="ТЛ", name_ru="Трубный лазер", dept_confirmed=True)
+    op.set_depts([ROLE_BLANK])
+    db.session.add(op)
+    p = Project(number="25075/01")
+    pr = Product(project=p, code="1", name="T")
+    for nr, mat in (("184", "Round Pipe EN1.4301 (AISI 304) 48.3*2 EN10217-7"), ("178", "Round Pipe EN1.4301 (AISI 304) 33.7*3.2 EN10217-7"),
+                    ("190", "Round Pipe EN1.4462 48.3*2 EN10217-7")):
+        c = Component(nr=nr, code="7037" + nr, material="1.4301" if nr != "190" else "1.4462", name=mat, blank="100", qty=1,
+                      row_order=int(nr), ctype="Tube")
+        pr.components.append(c)
+        c.ops.append(ComponentOperation(code="ТЛ", code_raw="ТЛ", seq=1, qty_plan=1))
+    db.session.add(p)
+    db.session.commit()
+    launch(p)
+    txt = ("25075-01 1,4307 48,3x2 H-0549315\n25075-01_184 1 100,00mm\n25075-01_190 1 100,00mm\n"
+           "25075-01 1,4307 26,9x2,6 H-0548507\n25075-01_178 1 100,00mm\n")
+    res = plan(p, [parse_text(txt, "x.pdf")])
+    by = {r["nr"]: r for r in res["rows"]}
+    assert by["184"]["suggest"] and by["184"]["track"] == 5 and not by["184"]["ok"] and by["184"]["action"] == "записать"
+    assert not by["178"]["suggest"] and not by["190"]["suggest"]  # размер другой / марка не соседняя
+    assert apply(res["rows"], None, confirmed=[row_key(by["184"])]) == 1
