@@ -18,7 +18,23 @@
   <span class="sp-i"><b>{{ good|length - n_ok }}</b> уже есть</span>
   <span class="sp-i"><b>{{ bad|length }}</b> не совпало</span>
   <span class="sp-i"><b>{{ skipped_files|length }}</b> PDF пропущено</span>
+  {% if missing_n %}<span class="sp-i"><b>{{ missing_n }}</b> поз. без плавки</span>{% endif %}
 </div>
+
+{% if missing %}
+<section class="ocard st-late"><div class="ocard-top"><div class="ocard-name"><b>Проверить плавки: у {{ missing_n }} поз. {{ project.number }} плавки нет</b></div></div>
+  <p class="sm">Эти позиции ведомости (работа ЛР) не получили плавку ни из загруженных PDF, ни раньше. Найдите отчёты раскроя этих листов
+    или проверьте строки «не совпало», затем загрузите PDF ещё раз — список обновится.</p>
+  {% for g in missing %}
+  <h3>{{ project.number }} · {% if g.thick is not none %}S{{ '%g'|format(g.thick) }}{% else %}толщина не разобрана{% endif %} · {{ g.grade }} · {{ g.positions|length }} поз.</h3>
+  <div class="tw"><table class="lz sheet">
+    <thead><tr><th>Nr ком.</th><th>Чертёж / код</th><th>Заготовка</th><th>Почему нет плавки</th></tr></thead>
+    <tbody>{% for it in g.positions %}<tr><td><b>{{ it.nr }}</b></td><td>{{ it.code or '—' }}</td><td class="sm">{{ it.blank or '—' }}</td>
+      <td class="sm">{{ it.why }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endfor %}
+</section>
+{% endif %}
 
 {% if skipped_files %}
 <section class="ocard st-act"><div class="ocard-top"><div class="ocard-name"><b>PDF не относятся к {{ project.number }} или не прочитаны</b></div></div>

@@ -736,7 +736,7 @@ def laser_heat_pdf_apply(project_id, token):
     import os
     import shutil
 
-    from .heat_pdf import apply, plan
+    from .heat_pdf import apply, missing_positions, plan
     from .heats import after_heat_saved
     from .production_store import uploads_dir
 
@@ -756,6 +756,10 @@ def laser_heat_pdf_apply(project_id, token):
     bad = sum(1 for r in result["rows"] if not r["ok"])
     flash(f"{project.number}: плавки из PDF записаны в {n} поз." + (f" Не записано (не совпало): {bad}." if bad else ""),
           "success" if n else "warning")
+    left = missing_positions(project, [])
+    if left:
+        flash(f"Проверить плавки: у {sum(len(g['positions']) for g in left)} поз. {project.number} плавки всё ещё нет — "
+              "загрузите недостающие PDF или нажмите «Плавки из PDF» ещё раз, чтобы увидеть список.", "danger")
     ops = [db.session.get(ComponentOperation, r["op_id"]) for r in result["rows"] if r["ok"] and r["op_id"]]
     if ops:
         after_heat_saved(ops[0])  # все плавки части проекта заполнены — письмо технологу и РП (один раз)

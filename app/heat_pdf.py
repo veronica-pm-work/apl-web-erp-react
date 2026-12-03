@@ -291,6 +291,40 @@ def _dims_ok(x, y) -> bool:
     return abs(a[0] - b[0]) <= TOL and abs(a[1] - b[1]) <= TOL
 
 
+def missing_positions(project, rows) -> list:
+    """Обратная проверка (03.12.2026): позиции ведомости с лазерной резкой, у которых НЕТ плавки — ни в ячейке, ни среди
+    совпавших строк этого прогона. → [{thick, grade, positions: [{nr, code, blank, why}]}] — по толщине (от большей) и марке.
+    Причина: «не совпало: …» (PDF с этой деталью был) или «в загруженных PDF этой детали нет»."""
+    from .production import _laser_ops, parse_material
+
+    ok_ops = {r["op_id"] for r in rows if r.get("ok") and r.get("op_id")}
+    bad_by_op = {}
+    for r in rows:
+        if not r.get("ok") and r.get("op_id"):
+            bad_by_op.setdefault(r["op_id"], []).append(r)
+    groups = {}
+    for op in _laser_ops(project.id):
+        cur = (op.record.heat_no if op.record else "") or ""
+        if cur.strip() or op.id in ok_ops:
+            continue
+        comp = op.component
+        _, grade, thick = parse_material(comp.material)
+        bad = bad_by_op.get(op.id)
+        if bad:
+            why = "не совпало: " + "; ".join(dict.fromkeys(r["why"] for r in bad if r.get("why")))
+        else:
+            why = "в загруженных PDF этой детали нет"
+        key = (thick if thick is not None else -1.0, (grade or "—").replace(",", "."))
+        groups.setdefault(key, []).append({"nr": str(comp.nr).strip(), "code": comp.code or "", "blank": comp.blank or "",
+                                           "why": why})
+
+    def _nr(it):
+        d = re.sub(r"\D", "", it["nr"])
+        return (int(d) if d else 10 ** 9, it["nr"])
+    return [{"thick": k[0] if k[0] >= 0 else None, "grade": k[1], "positions": sorted(v, key=_nr)}
+            for k, v in sorted(groups.items(), key=lambda kv: (-kv[0][0], kv[0][1]))]
+
+
 def plan(project, parsed: list, quiet_foreign: bool = False) -> dict:
     """{rows: [{file, raw, nr, op_id, code, heat, ok, why, action}], skipped_files: [(файл, причина)]}."""
     from .production import LASER, _laser_ops, parse_material
@@ -353,7 +387,9 @@ def plan(project, parsed: list, quiet_foreign: bool = False) -> dict:
                         action = "уже есть" if heat in have else ("добавить" if have else "записать")
                     rows.append({**base, "op_id": op.id, "code": comp.code, "current": cur, "ok": not why,
                                  "why": "; ".join(why), "action": action})
-    return {"rows": rows, "skipped_files": skipped}
+    miss = missing_positions(project, rows)
+    return {"rows": rows, "skipped_files": skipped, "missing": miss,
+            "missing_n": sum(len(g["positions"]) for g in miss)}
 
 
 def apply(rows, user) -> int:

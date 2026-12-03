@@ -258,3 +258,27 @@ def test_cypnest_s235_grade_and_heat_in_name(monkeypatch, app):
     r = parse_pdf("x.pdf", "25075-01-4-S235.pdf")
     assert (r["error"], r["thick"], r["grade"], r["heat"]) == ("", 4.0, "S235", "25302425")
     assert [p["nrs"] for p in r["parts"]] == [["5"], ["26"]]
+
+
+def test_missing_positions_reverse_check(monkeypatch, app):
+    """Обратная проверка (03.12.2026): позиции ведомости без плавки — с причиной, по толщине и марке."""
+    from app.heat_pdf import parse_pdf, plan
+
+    _fake_pdf(monkeypatch, CYP_PAGES)
+    r = parse_pdf("x.pdf", "25097-05-10-1,4462-3VKV.pdf")
+    p = make_project()
+    extra = Component(nr="300", code="C-300", material="Plate EN1.4307 s6", blank="200*100", qty=1, row_order=300)
+    extra.ops.append(ComponentOperation(code="ЛР", code_raw="ЛР", seq=1, qty_plan=1))
+    p.products[0].components.append(extra)
+    db.session.commit()
+    res = plan(p, [r])
+    assert res["missing_n"] == 3
+    got = {(g["thick"], g["grade"]): g["positions"] for g in res["missing"]}
+    assert [g["thick"] for g in res["missing"]] == [10.0, 10.0, 6.0]            # от большей толщины
+    by_nr = {it["nr"]: it["why"] for items in got.values() for it in items}
+    assert "габариты" in by_nr["150"] and "материал" in by_nr["154"]
+    assert by_nr["300"] == "в загруженных PDF этой детали нет"
+    # плавка уже есть в ячейке — позиция не считается пропавшей
+    db.session.add(OpRecord(op=op_of("300"), heat_no="ABC"))
+    db.session.commit()
+    assert plan(p, [r])["missing_n"] == 2
