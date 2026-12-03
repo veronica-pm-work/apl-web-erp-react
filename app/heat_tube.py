@@ -47,7 +47,10 @@ def _f(s) -> float:
 
 
 def _tesseract() -> str:
-    cmd = os.environ.get("TESSERACT_CMD", "").strip().strip('"') or shutil.which("tesseract") or ""
+    cmd = os.environ.get("TESSERACT_CMD", "").strip().strip('"')
+    if cmd and not (os.path.isfile(cmd) or shutil.which(cmd)):
+        cmd = ""  # 03.12.2026: путь из .env неверный — раньше это давало «FileNotFoundError: [WinError 2]»
+    cmd = cmd or shutil.which("tesseract") or ""
     if not cmd:
         for guess in (r"C:\Program Files\Tesseract-OCR\tesseract.exe", r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe"):
             if os.path.isfile(guess):
@@ -102,8 +105,11 @@ def _ocr(path: str) -> str:
             png = os.path.join(td, f"p{i}.png")
             pdf[i].render(scale=300 / 72).to_pil().convert("L").save(png)
             for lang in ("rus+eng", "eng"):  # нет русского языка в установке — достаточно английского
-                r = subprocess.run([cmd, png, "stdout", "-l", lang, "--psm", "6"], capture_output=True, text=True,
-                                   timeout=90, encoding="utf-8", errors="replace")
+                try:
+                    r = subprocess.run([cmd, png, "stdout", "-l", lang, "--psm", "6"], capture_output=True, text=True,
+                                       timeout=90, encoding="utf-8", errors="replace")
+                except OSError as exc:  # Tesseract не запускается — пробуем rapidocr
+                    return _ocr_rapid(path, OcrMissing(f"Tesseract не запускается ({exc})"))
                 if r.returncode == 0:
                     out.append(r.stdout)
                     break

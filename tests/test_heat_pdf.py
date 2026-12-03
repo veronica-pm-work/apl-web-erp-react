@@ -411,3 +411,16 @@ def test_tube_two_pipes_in_one_report(app):
          "Кол. труб:1\n25075-01 P235GH 21.3x2.6 H-211047 1 2 5225,00mm 4982,00mm 4,65%\n25075-01-28 1 123,00mm\n")
     res = plan(p, [parse_text(t, "a.pdf")])
     assert [(x["nr"], x["ok"], x["heat"]) for x in res["rows"]] == [("250", True, "1242622"), ("28", True, "211047")]
+
+
+def test_tube_bad_tesseract_path_is_not_a_crash(monkeypatch):
+    """Неверный TESSERACT_CMD в .env не должен давать «FileNotFoundError: WinError 2» — путь игнорируется."""
+    from app import heat_tube
+
+    monkeypatch.setenv("TESSERACT_CMD", r"C:\нет\такого\tesseract.exe")
+    monkeypatch.setattr(heat_tube.shutil, "which", lambda *_: None)
+    try:
+        heat_tube._tesseract()
+        raise AssertionError("ожидали OcrMissing")
+    except heat_tube.OcrMissing as exc:
+        assert "Tesseract" in str(exc)
