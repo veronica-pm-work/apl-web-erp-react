@@ -1,3 +1,8 @@
+## 03.12.2026 — Плавки из файлов CypTube (.yxy) и отчётов плазмы (.oxps)
+- Трубный лазер: `heat_tube.parse_yxy`, загрузка `.yxy` в «Плавки из PDF / .yxy»; плазма: `heat_pdf.parse_oxps`, кнопка «Плавки из файлов» на ведомости «Резка плазменная», маршруты `blk.plasma_heat_files` / `blk.plasma_heat_apply`; `plan` / `missing_positions` получили параметр `station`.
+- Проверка размера трубы: числа размера больше не «съедаются» после «EN» (`heat_tube._desc_check`).
+- Обновлено: `docs/05` («Плавки из папки», форматы раскроя). Затронуто: `app/heat_tube.py`, `app/heat_pdf.py`, `app/blanks.py`, `station.html`, `laser_heat_pdf.html`; тесты `test_yxy.py`, `test_oxps.py`.
+
 ## 03.12.2026 — «Плавки из папки»: все PDF, а не первые 100
 - `heat_pdf.parse_many`: читает все PDF папки, результат запоминает в `instance/heatpdf_cache.json`, за нажатие — до 60 с; на странице предпросмотра — «Прочитано N из M».
 - Обновлено: `docs/05` («Плавки из папки»). Затронуто: `app/heat_pdf.py`, `app/production.py` (`laser_heat_scan`), `laser_heat_pdf.html`, тест `test_folder_scan_reads_all_files_in_portions_with_cache`.

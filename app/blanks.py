@@ -501,13 +501,13 @@ def tube_heat_pdf(project_id):
     import os
     import uuid
 
-    from .heat_tube import parse_pdf, plan
+    from .heat_tube import parse_pdf, parse_yxy, plan
     from .production_store import uploads_dir
 
     project = _tube_project_or_403(project_id)
     files = [f for f in request.files.getlist("file") if f and f.filename]
     if not files:
-        flash("Выберите PDF-отчёты раскроя труб.", "warning")
+        flash("Выберите отчёты раскроя труб: PDF или файлы CypTube (.yxy).", "warning")
         return redirect(url_for("blk.station_page", sid="tube", project=project.id))
     token = uuid.uuid4().hex
     folder = uploads_dir("heatpdf", token)
@@ -516,8 +516,13 @@ def tube_heat_pdf(project_id):
         name = os.path.basename(f.filename.replace("\\", "/"))[:200]
         head = f.stream.read(5)
         f.stream.seek(0)
+        if name.lower().endswith(".yxy") and head[:2] == b"PK":  # файл раскроя CypTube (03.12.2026): читается без OCR
+            path = os.path.join(folder, f"{len(parsed)}.yxy")
+            f.save(path)
+            parsed.append(parse_yxy(path, name))
+            continue
         if not name.lower().endswith(".pdf") or head != b"%PDF-":
-            parsed.append({"name": name, "error": "не PDF", "parts": [], "heats": []})
+            parsed.append({"name": name, "error": "не PDF и не .yxy", "parts": [], "heats": []})
             continue
         path = os.path.join(folder, f"{len(parsed)}.pdf")
         f.save(path)
@@ -563,6 +568,93 @@ def tube_heat_pdf_apply(project_id, token):
     if ops:
         after_heat_saved(ops[0])  # все плавки части проекта заполнены — письмо технологу и РП (один раз)
     return redirect(url_for("blk.station_page", sid="tube", project=project.id))
+
+
+def _plasma_project_or_403(project_id):
+    _station_or_404("plasma")
+    if not can_edit("plasma", "heat"):
+        abort(403)
+    project = db.get_or_404(Project, project_id)
+    if project.id not in launched_ids():
+        abort(403)
+    return project
+
+
+@bp.post("/blanks/plasma/project/<int:project_id>/heat-files")
+@login_required
+def plasma_heat_files(project_id):
+    """«Плавки из файлов» плазмы (03.12.2026): отчёты MGM-PLASMA (.oxps, текст читается напрямую) или PDF → предпросмотр
+    → «Записать плавки» (app/heat_pdf.py: parse_oxps, plan(station="plasma"))."""
+    import json
+    import os
+    import uuid
+
+    from .heat_pdf import parse_oxps, parse_pdf, plan
+    from .production_store import uploads_dir
+
+    project = _plasma_project_or_403(project_id)
+    files = [f for f in request.files.getlist("file") if f and f.filename]
+    if not files:
+        flash("Выберите отчёты раскроя плазмы: OXPS или PDF.", "warning")
+        return redirect(url_for("blk.station_page", sid="plasma", project=project.id))
+    token = uuid.uuid4().hex
+    folder = uploads_dir("heatpdf", token)
+    parsed = []
+    for f in files[:30]:
+        name = os.path.basename(f.filename.replace("\\", "/"))[:200]
+        head = f.stream.read(5)
+        f.stream.seek(0)
+        low = name.lower()
+        if low.endswith(".oxps") and head[:2] == b"PK":
+            path = os.path.join(folder, f"{len(parsed)}.oxps")
+            f.save(path)
+            parsed.append(parse_oxps(path, name))
+        elif low.endswith(".pdf") and head == b"%PDF-":
+            path = os.path.join(folder, f"{len(parsed)}.pdf")
+            f.save(path)
+            parsed.append(parse_pdf(path, name))
+        else:
+            parsed.append({"name": name, "error": "не OXPS и не PDF", "parts": [], "title": "", "proj": "", "heat": ""})
+    with open(os.path.join(folder, "parsed.json"), "w", encoding="utf-8") as fh:
+        json.dump(parsed, fh, ensure_ascii=False)
+    result = plan(project, parsed, station="plasma")
+    return render_template("laser_heat_pdf.html", project=project, token=token, plasma=True, **result,
+                           n_ok=sum(1 for r in result["rows"] if r["ok"] and r["action"] != "уже есть"))
+
+
+@bp.post("/blanks/plasma/project/<int:project_id>/heat-files/<token>")
+@login_required
+def plasma_heat_apply(project_id, token):
+    """«Записать плавки» после предпросмотра: сопоставление пересчитывается по текущим данным."""
+    import json
+    import os
+    import re
+    import shutil
+
+    from .heat_pdf import apply, plan
+    from .heats import after_heat_saved
+    from .production_store import uploads_dir
+
+    if not re.fullmatch(r"[0-9a-f]{32}", token):
+        abort(404)
+    project = _plasma_project_or_403(project_id)
+    folder = uploads_dir("heatpdf", token)
+    try:
+        with open(os.path.join(folder, "parsed.json"), encoding="utf-8") as fh:
+            parsed = json.load(fh)
+    except OSError:
+        flash("Предпросмотр устарел — загрузите файлы ещё раз.", "warning")
+        return redirect(url_for("blk.station_page", sid="plasma", project=project.id))
+    result = plan(project, parsed, station="plasma")
+    n = apply(result["rows"], current_user._get_current_object(), confirmed=request.form.getlist("confirm"))
+    shutil.rmtree(folder, ignore_errors=True)
+    bad = sum(1 for r in result["rows"] if not r["ok"]) - len(request.form.getlist("confirm"))
+    flash(f"{project.number}: плавки из файлов записаны в {n} поз." + (f" Не записано (не совпало): {bad}." if bad else ""),
+          "success" if n else "warning")
+    ops = [db.session.get(ComponentOperation, r["op_id"]) for r in result["rows"] if r["ok"] and r["op_id"]]
+    if ops:
+        after_heat_saved(ops[0])
+    return redirect(url_for("blk.station_page", sid="plasma", project=project.id))
 
 
 @bp.post("/blanks/<sid>/project/<int:project_id>/archive")

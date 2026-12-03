@@ -209,6 +209,72 @@ def parse_pdf(path: str, name: str) -> dict:
     return res
 
 
+def _yxy_xml(data: bytes) -> bytes:
+    """CypTube пишет теги-номера (`<0 Handle="1805"/>`) — для XML это ошибка; переименовываем `<0` в `<n0`."""
+    return re.sub(r"<(/?)(\d)", r"<\1n\2", data.decode("utf-8", "replace")).encode("utf-8")
+
+
+def parse_yxy(path: str, name: str) -> dict:
+    """Файл раскроя CypTube (.yxy — zip с XML, 03.12.2026): трубы с плавками и детали с Nr ком. читаются из самого файла,
+    без распознавания. Труба — «25097-01 1.4462 60.33x3.91 H-277375», деталь — «25097-01-9». Длина детали лежит в двоичной
+    части файла и не читается (length=None, длина в ведомости не сверяется). Деталь → трубы той же толщины стенки; если труб
+    такого размера несколько (две плавки) — плавки через «; », в предпросмотре это видно. Если у одной толщины разные
+    размеры труб — деталь пропускается с пояснением."""
+    import xml.etree.ElementTree as ET
+    import zipfile
+
+    res = {"name": name, "title": "", "proj": "", "desc": "", "heats": [], "parts": [], "error": "", "format": "yxy"}
+    try:
+        with zipfile.ZipFile(path) as z:
+            por = ET.fromstring(_yxy_xml(z.read("Portions/content.xml")))
+            seg = ET.fromstring(_yxy_xml(z.read("Segments/content.xml")))
+    except Exception as exc:  # noqa: BLE001 — не CypTube / битый файл: в отчёт
+        res["error"] = f"не удалось прочитать файл CypTube ({type(exc).__name__})"[:300]
+        return res
+    wall_of = {}
+    for ts in seg.iter("TubeSegment"):
+        cs = ts.find("CrossSection")
+        if cs is not None and ts.get("Handle") and cs.get("ThickNess"):
+            wall_of[ts.get("Handle")] = _f(cs.get("ThickNess"))
+    tubes = []
+    for nt in por.iter("NestedTube"):
+        m = TITLE_RE.search(nt.get("Name", ""))
+        if not m:
+            continue
+        desc = m.group(3)
+        nums = NUM_RE.findall(GRADE_RE.sub(" ", desc).replace(",", "."))
+        tubes.append({"desc": desc, "heat": m.group(4), "wall": _f(nums[-1]) if nums else None,
+                      "proj": f"{m.group(1)}/{m.group(2)}"})
+    if not tubes:
+        res["error"] = "в файле CypTube не найдено ни одной трубы вида «25097-01 1.4462 60.33x3.91 H-277375»"
+        return res
+    res.update(title=f"{tubes[0]['proj'].replace('/', '-')} (CypTube)", proj=tubes[0]["proj"],
+               heats=list(dict.fromkeys(t["heat"] for t in tubes)))
+    warns, seen = [], set()
+    for np_ in por.iter("NestPart"):
+        pm = re.fullmatch(r"(\d{5})-(\d+(?:\.\d+)?)[_-](\d+(?:[-+]\d+)*)(?:_.*)?", (np_.get("Name") or "").strip())  # «…_已编辑» — «изменено» из CypTube
+        if not pm or pm.group(0) in seen:
+            continue
+        seen.add(pm.group(0))
+        walls = {wall_of[s.get("Handle")] for s in np_.iter("Seg") if s.get("Handle") in wall_of}
+        cand = [t for t in tubes if t["wall"] is not None and any(abs(t["wall"] - w) <= 0.01 for w in walls)]
+        if not cand and len({t["desc"] for t in tubes}) == 1:  # профиль без стенки («UPN80 1.4307»): труба в файле одна
+            cand = list(tubes)
+        descs = list(dict.fromkeys(t["desc"] for t in cand))
+        raw = f"{pm.group(1)}-{pm.group(2)}_{pm.group(3)}"
+        if len(descs) != 1:
+            warns.append(f"{raw}: " + ("труба с такой стенкой не найдена" if not descs else "трубы разных размеров с одной стенкой — не определить"))
+            continue
+        res["parts"].append({"raw": raw, "proj": f"{pm.group(1)}/{pm.group(2)}", "nrs": re.split(r"[-+]", pm.group(3)),
+                             "length": None, "desc": descs[0],
+                             "heat": "; ".join(dict.fromkeys(t["heat"] for t in cand))})
+    if warns:
+        res["warn"] = "не определена труба детали: " + "; ".join(warns)
+    if not res["parts"]:
+        res["error"] = res.pop("warn", "") or "в файле CypTube не найдено ни одной детали вида «25097-01-9»"
+    return res
+
+
 def _norm_nums(text: str) -> set:
     return {round(_f(x), 2) for x in NUM_RE.findall((text or "").replace(",", "."))}
 
@@ -223,7 +289,7 @@ def _desc_check(desc: str, comp):
             why.append(f"материал: в PDF {g.replace(',', '.')}, в ведомости «{comp.material or '—'}»")
     rest = GRADE_RE.sub(" ", desc)
     want = _norm_nums(rest)
-    have = _norm_nums(re.sub(r"EN\s*\d+(?:[-–]\d+)?", " ", GRADE_RE.sub(" ", mat_n)))  # без марки и номера стандарта
+    have = _norm_nums(re.sub(r"EN\s*\d+(?:[-–]\d+)?", " ", GRADE_RE.sub(" G ", mat_n)))  # без марки и номера стандарта («EN1.4462 33.4*3.38» — размер не съедается)
     miss = sorted(x for x in want if x not in have)
     if miss:
         why.append("размер: в PDF " + rest.strip() + f" (нет {', '.join(f'{x:g}' for x in miss)}), в ведомости «{comp.material or '—'}»")
@@ -257,7 +323,7 @@ def plan(project, parsed: list) -> dict:
             skipped.append((pdf["name"], pdf["error"]))
             continue
         read.append({"name": pdf["name"], "title": pdf["title"] or "—", "desc": ", ".join(dict.fromkeys(p.get("desc") or pdf.get("desc") or "—" for p in pdf["parts"])) or "—",
-                     "heats": ", ".join(pdf["heats"]) or "—", "parts": ", ".join(f"{p['raw']} ({p['length']:g} мм)" for p in pdf["parts"])})
+                     "heats": ", ".join(pdf["heats"]) or "—", "parts": ", ".join(f"{p['raw']} ({p['length']:g} мм)" if p.get("length") is not None else p["raw"] for p in pdf["parts"])})
         mine = [p for p in pdf["parts"] if p["proj"] == pnum]
         other = len(pdf["parts"]) - len(mine)
         if not mine:
@@ -283,8 +349,9 @@ def plan(project, parsed: list) -> dict:
                     desc = part.get("desc") or pdf["desc"]
                     why = _desc_check(desc, comp) if desc else []
                     lens = [_f(x) for x in NUM_RE.findall((comp.blank or "").replace(",", "."))]
-                    len_bad = bool(lens) and not any(abs(x - part["length"]) <= TOL for x in lens)
-                    len_near = bool(lens) and any(abs(x - part["length"]) <= TOL_NEAR for x in lens)
+                    plen = part.get("length")  # из файла CypTube (.yxy) длина не читается — не сверяем
+                    len_bad = plen is not None and bool(lens) and not any(abs(x - plen) <= TOL for x in lens)
+                    len_near = plen is not None and bool(lens) and any(abs(x - plen) <= TOL_NEAR for x in lens)
                     if len_bad:
                         why.append(f"длина: в ведомости «{comp.blank}», в PDF {part['length']:g} мм (допуск {TOL:g} мм)")
                     track = 0

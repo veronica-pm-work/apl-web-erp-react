@@ -56,8 +56,14 @@
     {% if sid == 'tube' and edit_heat %}
     <form method="post" action="{{ url_for('blk.tube_heat_pdf', project_id=project.id) }}" enctype="multipart/form-data" class="inl">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label class="btn sec bsm" title="Отчёты раскроя труб (PDF, можно несколько): номер плавки трубы — в «Номер плавки» деталей. Сначала предпросмотр.">⇪ Плавки из PDF
-        <input type="file" name="file" accept=".pdf" multiple hidden onchange="this.form.submit()"></label>
+      <label class="btn sec bsm" title="Отчёты раскроя труб (PDF или файлы CypTube .yxy, можно несколько): номер плавки трубы — в «Номер плавки» деталей. Сначала предпросмотр.">⇪ Плавки из PDF / .yxy
+        <input type="file" name="file" accept=".pdf,.yxy" multiple hidden onchange="this.form.submit()"></label>
+    </form>{% endif %}
+    {% if sid == 'plasma' and edit_heat %}
+    <form method="post" action="{{ url_for('blk.plasma_heat_files', project_id=project.id) }}" enctype="multipart/form-data" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="btn sec bsm" title="Отчёты раскроя плазмы (OXPS из MGM-PLASMA или PDF, можно несколько): плавка листа — в «Номер плавки» деталей. Сначала предпросмотр.">⇪ Плавки из файлов
+        <input type="file" name="file" accept=".oxps,.pdf" multiple hidden onchange="this.form.submit()"></label>
     </form>{% endif %}
     {% if edit_cut and (all_done or manual_archive) %}
     <form method="post" action="{{ url_for('blk.station_archive', sid=sid, project_id=project.id) }}" class="inl">

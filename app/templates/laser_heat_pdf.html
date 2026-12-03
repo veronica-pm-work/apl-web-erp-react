@@ -6,6 +6,8 @@
 {% block content %}
 {% if tube %}<div class="crumb"><a href="{{ url_for('blk.station_page', sid='tube') }}">Трубный лазер</a> ›
   <a href="{{ url_for('blk.station_page', sid='tube', project=project.id) }}">{{ project.number }}</a> › Плавки из PDF</div>
+{% elif plasma %}<div class="crumb"><a href="{{ url_for('blk.station_page', sid='plasma') }}">Резка плазменная</a> ›
+  <a href="{{ url_for('blk.station_page', sid='plasma', project=project.id) }}">{{ project.number }}</a> › Плавки из файлов</div>
 {% else %}<div class="crumb"><a href="{{ url_for('prod.laser') }}">Лазерная резка</a> ›
   <a href="{{ url_for('prod.laser', project=project.id) }}">{{ project.number }}</a> › Плавки из PDF</div>{% endif %}
 <div class="ord-head"><h1>Плавки из PDF · {{ project.number }}</h1>
@@ -25,7 +27,7 @@
 
 {% if missing %}
 <section class="ocard st-late"><div class="ocard-top"><div class="ocard-name"><b>Проверить плавки: у {{ missing_n }} поз. {{ project.number }} плавки нет</b></div></div>
-  <p class="sm">Эти позиции ведомости (работа ЛР) не получили плавку ни из загруженных PDF, ни раньше. Найдите отчёты раскроя этих листов
+  <p class="sm">Эти позиции ведомости (работа {{ 'ПЛА/ПЛР' if plasma else ('ТЛ' if tube else 'ЛР') }}) не получили плавку ни из загруженных PDF, ни раньше. Найдите отчёты раскроя этих листов
     или проверьте строки «не совпало», затем загрузите PDF ещё раз — список обновится.</p>
   {% for g in missing %}
   <h3>{{ project.number }} · {% if g.thick is not none %}S{{ '%g'|format(g.thick) }}{% else %}толщина не разобрана{% endif %} · {{ g.grade }} · {{ g.positions|length }} поз.</h3>
@@ -39,7 +41,7 @@
 {% endif %}
 
 {% if sugg %}
-<form method="post" action="{{ url_for('blk.tube_heat_pdf_apply', project_id=project.id, token=token) if tube else url_for('prod.laser_heat_pdf_apply', project_id=project.id, token=token) }}" id="hp-form">
+<form method="post" action="{{ url_for('blk.tube_heat_pdf_apply', project_id=project.id, token=token) if tube else (url_for('blk.plasma_heat_apply', project_id=project.id, token=token) if plasma else url_for('prod.laser_heat_pdf_apply', project_id=project.id, token=token)) }}" id="hp-form">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <section class="ocard st-act"><div class="ocard-top"><div class="ocard-name"><b>Проверьте: программа нашла похожее, но не уверена ({{ sugg|length }})</b></div></div>
   <p class="sm">Поставьте галочку «да» там, где согласны, — эти плавки запишутся вместе с остальными. Без галочки строка останется в списке «проверить плавки».</p>
@@ -92,9 +94,9 @@
 
 <p>
   {% if sugg %}<button class="btn" form="hp-form">Записать плавки ({{ n_ok }})</button>{% if sugg %} <span class="mu sm">+ отмеченные «да»</span>{% endif %}
-  {% elif n_ok %}<form method="post" action="{{ url_for('blk.tube_heat_pdf_apply', project_id=project.id, token=token) if tube else url_for('prod.laser_heat_pdf_apply', project_id=project.id, token=token) }}" class="inl">
+  {% elif n_ok %}<form method="post" action="{{ url_for('blk.tube_heat_pdf_apply', project_id=project.id, token=token) if tube else (url_for('blk.plasma_heat_apply', project_id=project.id, token=token) if plasma else url_for('prod.laser_heat_pdf_apply', project_id=project.id, token=token)) }}" class="inl">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button class="btn">Записать плавки ({{ n_ok }})</button></form>{% endif %}
-  <a class="btn sec" href="{{ url_for('blk.station_page', sid='tube', project=project.id) if tube else url_for('prod.laser', project=project.id) }}">{{ 'Отмена' if (n_ok or sugg) else 'Назад к ведомости' }}</a>
+  <a class="btn sec" href="{{ url_for('blk.station_page', sid='tube', project=project.id) if tube else (url_for('blk.station_page', sid='plasma', project=project.id) if plasma else url_for('prod.laser', project=project.id)) }}">{{ 'Отмена' if (n_ok or sugg) else 'Назад к ведомости' }}</a>
 </p>
 {% endblock %}

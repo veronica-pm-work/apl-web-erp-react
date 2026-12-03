@@ -216,6 +216,60 @@ def parse_pdf(path: str, name: str) -> dict:
     return res
 
 
+# ---------------------------------------------------------------- отчёты плазмы MGM-PLASMA (.oxps, 03.12.2026)
+
+OXPS_TITLE_RE = re.compile(r"(\d{5})-(\d+(?:\.\d+)?)-(\d+(?:[.,]\d+)?)-(\d{4})(?!\d)")
+OXPS_PART_RE = re.compile(r"(\d+)\.\s*\|\s*(\d{5}-\d+(?:\.\d+)?-[^|\s]+)\s*\|\s*(\d+(?:[.,]\d+)?)\s*\|\s*(\d+(?:[.,]\d+)?)\s*\|\s*(\d+)\s*\|")
+
+
+def parse_oxps(path: str, name: str) -> dict:
+    """Отчёт раскроя плазмы (печать в OXPS из программы MGM-PLASMA): текст берётся из страниц напрямую, без OCR.
+    «APL\\25105-1.1-4-4307 4x2000x7100mm …» → заказ 25105, часть 1.1, толщина 4, материал 1.4307; плавка — в строке
+    «Лист-ИД/ИД/сертификат: / 0 / A0403654» (запасной вариант — слово после времени в шапке); деталь — строка таблицы
+    «1. | 25105-1.1-4 | 7053,6 | 1980 | 1 | …» (имя без P-номера → Nr ком. не известен «?», позиция ищется по материалу,
+    толщине и размерам, предложение подтверждает человек). → тот же словарь, что parse_pdf."""
+    import html
+    import zipfile
+
+    res = {"name": name, "title": "", "proj": "", "thick": None, "grade": "", "heat": "", "parts": [], "error": "",
+           "format": "oxps"}
+    try:
+        with zipfile.ZipFile(path) as z:
+            pages = sorted(n for n in z.namelist() if n.endswith(".fpage"))
+            text = " | ".join(" | ".join(html.unescape(t) for t in re.findall(r'UnicodeString="([^"]*)"', z.read(n).decode("utf-8", "ignore")))
+                              for n in pages)
+    except Exception as exc:  # noqa: BLE001 — не OXPS / битый файл: в отчёт
+        res["error"] = f"не удалось прочитать OXPS ({type(exc).__name__})"[:300]
+        return res
+    m = OXPS_TITLE_RE.search(text) or OXPS_TITLE_RE.search(name)
+    if not m:
+        res["error"] = "не найдено название раскроя вида «25105-1.1-4-4307» (заказ-часть-толщина-материал)"
+        return res
+    res.update(title=m.group(0), proj=f"{m.group(1)}/{m.group(2)}", thick=_f(m.group(3)), grade="1." + m.group(4))
+    hm = re.search(r"сертификат\s*:\s*\|\s*([^|]*)\|", text, re.I)
+    heat = (hm.group(1).split("/")[-1].strip() if hm else "")
+    if not re.fullmatch(r"[A-Za-z0-9._-]{3,}", heat) or re.fullmatch(r"\d{1,2}", heat):
+        tm = re.search(r"\d{2}:\d{2}:\d{2}\s+([A-Za-z0-9._-]{4,})", text)
+        heat = tm.group(1) if tm else ""
+    res["heat"] = heat
+    seen = set()
+    for pm in OXPS_PART_RE.finditer(text):
+        raw = pm.group(2)
+        if raw in seen:
+            continue
+        seen.add(raw)
+        nm = _names(raw)
+        om = re.match(r"(\d{5})-(\d+(?:\.\d+)?)", raw)
+        res["parts"].append({"raw": raw, "proj": f"{om.group(1)}/{om.group(2)}" if om else res["proj"],
+                             "nrs": nm[0]["nrs"] if nm and nm[0]["nrs"] else ["?"],
+                             "dims": (_f(pm.group(3)), _f(pm.group(4)))})
+    if not heat:
+        res["error"] = "в отчёте плазмы не найден номер плавки («Лист-ИД/ИД/сертификат»)"
+    elif not res["parts"]:
+        res["error"] = "в отчёте плазмы не найдено ни одной детали (строка таблицы «1. | 25105-1.1-4 | 7053,6 | 1980 | 1»)"
+    return res
+
+
 # ---------------------------------------------------------------- папка с отчётами раскроя (кнопка «Плавки из папки»)
 
 CACHE_FILE = "heatpdf_cache.json"  # instance/: результат разбора каждого PDF (путь + размер + время) — повторно не читаются
@@ -351,11 +405,22 @@ def row_key(r) -> str:
     return f"{r['op_id']}|{r['heat']}"
 
 
-def missing_positions(project, rows) -> list:
+def _ops_of(project, station="laser"):
+    """Позиции ведомости участка: лазер (ЛР) или плазма (ПЛА, ПЛР)."""
+    if station == "plasma":
+        from .blanks import _ops
+
+        return _ops(("ПЛА", "ПЛР"), [project.id])
+    from .production import _laser_ops
+
+    return _laser_ops(project.id)
+
+
+def missing_positions(project, rows, station="laser") -> list:
     """Обратная проверка (03.12.2026): позиции ведомости с лазерной резкой, у которых НЕТ плавки — ни в ячейке, ни среди
     совпавших строк этого прогона. → [{thick, grade, positions: [{nr, code, blank, why}]}] — по толщине (от большей) и марке.
     Причина: «не совпало: …» (PDF с этой деталью был) или «в загруженных PDF этой детали нет»."""
-    from .production import _laser_ops, parse_material
+    from .production import parse_material
 
     ok_ops = {r["op_id"] for r in rows if r.get("ok") and r.get("op_id")}
     bad_by_op = {}
@@ -363,7 +428,7 @@ def missing_positions(project, rows) -> list:
         if not r.get("ok") and r.get("op_id"):
             bad_by_op.setdefault(r["op_id"], []).append(r)
     groups = {}
-    for op in _laser_ops(project.id):
+    for op in _ops_of(project, station):
         cur = (op.record.heat_no if op.record else "") or ""
         if cur.strip() or op.id in ok_ops:
             continue
@@ -388,14 +453,14 @@ def missing_positions(project, rows) -> list:
             for k, v in sorted(groups.items(), key=lambda kv: (-kv[0][0], kv[0][1]))]
 
 
-def _suggest_by_properties(project, rows, parsed) -> None:
+def _suggest_by_properties(project, rows, parsed, station="laser") -> None:
     """Дорожка 4: PDF-деталь с Nr, которого нет среди ЛР-позиций, — ищем позицию без плавки с тем же материалом, толщиной
     и размерами. Предлагаем, только если подходит РОВНО одна позиция и эту позицию не претендует взять другая деталь."""
-    from .production import _laser_ops, parse_material
+    from .production import parse_material
 
     taken = {r["op_id"] for r in rows if r.get("op_id") and (r["ok"] or r.get("suggest"))}
     free = []
-    for op in _laser_ops(project.id):
+    for op in _ops_of(project, station):
         cur = (op.record.heat_no if op.record else "") or ""
         if cur.strip() or op.id in taken:
             continue
@@ -431,12 +496,13 @@ def _suggest_by_properties(project, rows, parsed) -> None:
                   "why": r["why"] + f" → по материалу, толщине и размерам подходит Nr ком. {str(op.component.nr).strip()}"})
 
 
-def plan(project, parsed: list, quiet_foreign: bool = False) -> dict:
+def plan(project, parsed: list, quiet_foreign: bool = False, station: str = "laser") -> dict:
     """{rows: [{file, raw, nr, op_id, code, heat, ok, why, action}], skipped_files: [(файл, причина)]}."""
-    from .production import LASER, _laser_ops, parse_material
+    from .production import LASER, parse_material
 
+    LASER = "ПЛА/ПЛР" if station == "plasma" else LASER
     by_nr = {}
-    for op in _laser_ops(project.id):
+    for op in _ops_of(project, station):
         by_nr.setdefault(str(op.component.nr).strip().lstrip("0") or "0", []).append(op)
     rows, skipped, done = [], [], set()
     own_prefix = project.number.split()[0].replace("/", "-") + "-"
@@ -506,8 +572,8 @@ def plan(project, parsed: list, quiet_foreign: bool = False) -> dict:
                         action = "уже есть" if heat in have else ("добавить" if have else "записать")
                     rows.append({**base, "op_id": op.id, "code": comp.code, "current": cur, "ok": not why,
                                  "why": "; ".join(why), "action": action, "track": track, "suggest": bool(track)})
-    _suggest_by_properties(project, rows, parsed)
-    miss = missing_positions(project, rows)
+    _suggest_by_properties(project, rows, parsed, station)
+    miss = missing_positions(project, rows, station)
     return {"rows": rows, "skipped_files": skipped, "missing": miss,
             "missing_n": sum(len(g["positions"]) for g in miss)}
 
