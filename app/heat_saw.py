@@ -10,7 +10,7 @@ import os
 import re
 
 DIR_SETTING = "saw.heat_dir"
-CACHE_FILE = "heatsaw_cache.json"
+CACHE_FILE = "heatsaw3_cache.json"  # v3 (05.12.2026): в строках есть «§ размер § выданный остаток»; старый кэш без них не годится
 POS_RE = re.compile(r"[\s.,;:|]*(\d{1,3}(?:\s*[,;.]\s*\d{1,3}){0,6})(?!\d)")
 # плавка: 5–7 цифр («566448»), буквы+цифры («CH-23457», «E221488», «AB03187», «FA669»)
 HEAT_RE = re.compile(r"(?<![A-Za-z0-9])([A-Z]{1,3}-?\d{3,7}|\d{5,7})(?![A-Za-z0-9])")

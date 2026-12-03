@@ -959,7 +959,7 @@ def heats_certs_xlsx(project_id):
     ws = wb.active
     ws.title = "Плавки и сертификаты"
     ws.append(["Изделие", "Nr ком.", "Позиция", "Наименование", "Материал", "Работа", "Номер плавки", "№ сертификата", "Сертификат 3.1 (файл)"])
-    for r in heat_rows(p):
+    for r in heat_rows(p, ocr=True, budget=40):
         ws.append([r["product"], r["nr"], r["code"], r["name"], r["material"], r["work"], r["heat"], ", ".join(r["cert_nos"]),
                    r["cert_names"] or ("нет сертификата" if r["heat"] else "")])
     for col, w in zip("ABCDEFGHI", (14, 9, 18, 18, 38, 12, 20, 22, 46)):

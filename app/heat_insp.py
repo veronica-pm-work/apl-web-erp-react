@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import time
 import uuid
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, send_file, url_for
@@ -138,10 +139,13 @@ def _ocr_cert_no(path: str) -> str:
     return ""
 
 
-def cert_number(cert) -> str:
+def cert_number(cert, ocr: bool = True, until: float = 0) -> str:
     """Номер сертификата, напечатанный в PDF («Certificate No.», «Zeugnis Nr.» …); не найден — пустая строка.
     Текстовый PDF читается из текста, скан — распознаванием (OCR). Результат запоминается рядом с файлом
-    (`<файл>.no`), чтобы не распознавать заново; в БД не пишется."""
+    (`<файл>.no`), чтобы не распознавать заново; в БД не пишется.
+    ocr=False (страница проекта): берётся только запомненный номер (`<файл>.no`), PDF НЕ открывается вообще — страница
+    раньше открывалась 167 с: на каждый сертификат шло распознавание (OCR), а после первого исправления — всё равно
+    чтение текста каждого PDF (05.12.2026). until (time.monotonic()) — выгрузки читают PDF не дольше ~40 с за раз. Номер запоминается при прикреплении сертификата и при выгрузке «Сертификаты 3.1»."""
     key = (cert.id, cert.stored_name)
     if key in _cert_no_cache:
         return _cert_no_cache[key]
@@ -153,6 +157,8 @@ def cert_number(cert) -> str:
             with open(side, encoding="utf-8") as f:
                 val = f.read().strip()
         else:
+            if not ocr or (until and time.monotonic() > until):
+                return ""  # until — время на чтение вышло (выгрузки): остальные номера прочитает следующая выгрузка; номер не запомнен — читать PDF на странице нельзя; он появится после выгрузки «Сертификаты 3.1»
             text = _pdf_text(path)
             val = _find_cert_no(text) if text.strip() else _ocr_cert_no(path)
             if val:  # пустое не запоминаем: не было OCR / не прочиталось — попробуем снова
@@ -245,12 +251,17 @@ def certs_apply(project_id, token):
         if not it["stored"]:
             continue
         path = os.path.join(tmp, it["stored"])
-        found = [(h, w) for h, w in match_heats(heats, it["name"], _pdf_text(path)) if (h, it["name"]) not in have]
+        text = _pdf_text(path)
+        found = [(h, w) for h, w in match_heats(heats, it["name"], text) if (h, it["name"]) not in have]
         if not found:
             continue
         stored = f"{uuid.uuid4().hex}.pdf"
         shutil.copyfile(path, os.path.join(_cert_dir(p.id), stored))
         files += 1
+        num = _find_cert_no(text) if text.strip() else ""
+        if num:  # номер из текста PDF запоминаем сразу — страница проекта PDF больше не читает (05.12.2026)
+            with open(os.path.join(_cert_dir(p.id), stored) + ".no", "w", encoding="utf-8") as fh:
+                fh.write(num)
         for h, where in found:
             db.session.add(HeatCert(project_id=p.id, heat_no=h, original_name=it["name"], stored_name=stored,
                                     found_in=where, uploaded_by=current_user))

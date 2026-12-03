@@ -73,6 +73,25 @@ def _product_sheet(ws, project, product, names, title, cfields=(), cvals=None, h
         from .blanks import PRIMARY_CUT, primary_heat
         from .heats import needs_heat
         cfields = ()
+        from .heat_insp import cert_number
+        certs = {}  # плавка → НОМЕРА сертификатов 3.1, загруженных инспектором (не имена файлов; 05.12.2026)
+        for hc in project.heat_certs:
+            certs.setdefault((hc.heat_no or "").strip(), []).append(hc)
+
+        def nos(heat):
+            items = certs.get(heat, [])
+            if not items:
+                return "нет"
+            found = [n for n in dict.fromkeys(cert_number(c, ocr=True, until=_cert_until) for c in items) if n]
+            return ", ".join(found) or "номер не прочитан (повторите выгрузку)"
+
+        def cert_text(heat):
+            hs = [h.strip() for h in str(heat or "").split(";") if h.strip()]
+            if not hs:
+                return ""
+            if len(hs) == 1:
+                return nos(hs[0])
+            return "; ".join(f"{h}: {nos(h)}" for h in hs)
     ws.cell(row=1, column=1, value=COMPANY).font = _F
     ws.cell(row=3, column=1, value=title).font = _FT
     head = [f"Код: {product.code}", f"Наименование: {product.name}",
@@ -82,7 +101,7 @@ def _product_sheet(ws, project, product, names, title, cfields=(), cvals=None, h
     for i, text in enumerate(head, 5):
         ws.cell(row=i, column=1, value=text).font = _F
     r = 12
-    _put(ws, r, HEADER + [f.label for f in cfields] + (["Номер плавки"] if heats else []))  # + колонки IT (sum)
+    _put(ws, r, HEADER + [f.label for f in cfields] + (["Номер плавки", "Сертификат 3.1"] if heats else []))  # + колонки IT (sum)
     for c in ws[r]:
         c.border, c.alignment = _HB, _C
     ws.freeze_panes = "A13"
@@ -96,7 +115,7 @@ def _product_sheet(ws, project, product, names, title, cfields=(), cvals=None, h
         _put(ws, r, ["", comp.nr, comp.code, comp.name or "", "", "", _day(max(dates)) if ready and dates else "",
                      _num(comp.qty), 0, "tk", 0, 0, pct, "", comp.note or ""]
              + [display(f, (cvals or {}).get((f.id, comp.id), "")) for f in cfields]
-             + ([primary_heat(comp)[0] if needs_heat(comp) else ""] if heats else []))
+             + ([primary_heat(comp)[0] if needs_heat(comp) else "", cert_text(primary_heat(comp)[0]) if needs_heat(comp) else ""] if heats else []))
         for n, (o, (when, who, note)) in enumerate(zip(ops, done), 1):
             plan = o.qty_plan if o.qty_plan is not None else (comp.qty or 0)
             fact = o.qty_fact if o.qty_fact is not None else (plan if o.state == "d" else 0)
@@ -104,11 +123,12 @@ def _product_sheet(ws, project, product, names, title, cfields=(), cvals=None, h
             _put(ws, r, [n, "", "", "", o.code_raw, names.get(o.code, ""), _day(when) if o.state == "d" else "",
                          0, _num(plan), "", _num(fact), _num(max((plan or 0) - (fact or 0), 0)),
                          round(fact * 100 / plan) if plan else (100 if o.state == "d" else 0), who, note]
-                 + ([(o.record.heat_no if o.record else "") if o.code in PRIMARY_CUT else ""] if heats else []))
+                 + ([(o.record.heat_no if o.record else "") if o.code in PRIMARY_CUT else "",
+                     cert_text(o.record.heat_no if o.record else "") if o.code in PRIMARY_CUT else ""] if heats else []))
     r += 2
     ws.cell(row=r, column=1, value="Исполнитель").font = _F
     ws.cell(row=r, column=2, value=product.technologist_name).font = _F
-    for i, w in enumerate(WIDTHS + [18] * len(cfields) + ([16] if heats else []), 1):
+    for i, w in enumerate(WIDTHS + [18] * len(cfields) + ([16, 30] if heats else []), 1):
         ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = w
     ws.page_setup.orientation = "landscape"
     ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
@@ -196,11 +216,18 @@ def build_archive(project, completed: bool) -> bytes:
 TITLE_HEATS = "Маршрутная карта с номерами плавок"
 
 
+_cert_until = 0.0
+
+
 def build_route_heats(project) -> bytes:
     """Маршрутка части проекта с отдельной колонкой «Номер плавки» (кнопка на странице проекта, когда все плавки
     заполнены). Лист на изделие, оформление «Контроля производства»."""
+    import time
+
     from .models import Operation
 
+    global _cert_until
+    _cert_until = time.monotonic() + 40  # PDF сертификатов читаем не дольше 40 с; прочитанное запоминается (`.no`)
     names = {o.code: o.name for o in Operation.query.all()}
     wb = Workbook()
     wb.remove(wb.active)

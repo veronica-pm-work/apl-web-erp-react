@@ -245,16 +245,59 @@ def create_app(overrides: dict | None = None) -> Flask:
     @app.before_request
     def _otk_reminders():
         """Раз в час при обычной работе — напоминания журнала ОТК (в тестах — нет)."""
+        import time
+
+        from flask import g
         from flask import request as rq
 
+        g.t0, g.q_n, g.q_t, g.hook_t = time.perf_counter(), 0, 0.0, 0.0
         if app.config.get("TESTING") or rq.endpoint in (None, "static"):
             return
+        _stack_watch(app)  # запрос дольше 15 с — в instance/slow_stack.log попадает, где именно он застрял
         from .notifications import run_otk_reminders_if_due
 
+        t = time.perf_counter()
         run_otk_reminders_if_due()
         from .backup import run_backup_if_due
 
         run_backup_if_due()  # автоматическая копия базы раз в сутки
+        g.hook_t = time.perf_counter() - t
+
+    @app.after_request
+    def _slow_requests(resp):
+        """Медленный запрос (дольше 1,5 с) — строка в instance/app.log: страница, время, сколько ушло на базу и на
+        напоминания / копию базы при заходе (05.12.2026: «система висит» — чтобы видеть, на чём именно)."""
+        import time
+
+        from flask import g
+        from flask import request as rq
+
+        _stack_unwatch()
+        t0 = getattr(g, "t0", None)
+        if t0 is not None and not app.config.get("TESTING") and rq.endpoint not in (None, "static"):
+            dt = time.perf_counter() - t0
+            if dt > 1.5:
+                _slow_logger(app).warning(
+                    "Медленный запрос: %s %s — %.1f с (база: %.1f с, %d запросов; напоминания/копия при заходе: %.1f с)",
+                    rq.method, rq.full_path.rstrip("?"), dt, g.q_t, g.q_n, g.hook_t)
+        return resp
+
+    from sqlalchemy import event as _sa_event
+    from sqlalchemy.engine import Engine as _Engine
+
+    if not getattr(_Engine, "_apl_q_hooked", False):  # слушатели ставятся один раз, сколько бы приложений ни создавалось
+        _Engine._apl_q_hooked = True
+        @_sa_event.listens_for(_Engine, "before_cursor_execute")
+        def _q_start(conn, cursor, statement, parameters, context, executemany):
+            context._apl_t = __import__("time").perf_counter()
+
+        @_sa_event.listens_for(_Engine, "after_cursor_execute")
+        def _q_end(conn, cursor, statement, parameters, context, executemany):
+            from flask import g, has_request_context
+
+            if has_request_context() and hasattr(g, "q_n"):
+                g.q_n += 1
+                g.q_t += __import__("time").perf_counter() - getattr(context, "_apl_t", __import__("time").perf_counter())
 
     @app.cli.command("import-goods")
     @click.argument("path", type=click.Path(exists=True, dir_okay=False))
@@ -268,6 +311,45 @@ def create_app(overrides: dict | None = None) -> Flask:
                    f"помечено неактивными: {st['deactivated']}")
 
     return app
+
+
+_STACK_FH = None
+
+
+def _stack_watch(app: Flask) -> None:
+    """Сторожевой таймер: если запрос не закончился за 15 с, стеки потоков пишутся в instance/slow_stack.log
+    (повторно каждые 15 с, пока запрос идёт). Один таймер на процесс — берётся последний начатый запрос."""
+    global _STACK_FH
+    try:
+        import faulthandler
+
+        if _STACK_FH is None:
+            _STACK_FH = open(os.path.join(app.instance_path, "slow_stack.log"), "a", encoding="utf-8")
+        faulthandler.dump_traceback_later(15, repeat=True, file=_STACK_FH)
+    except Exception:  # noqa: BLE001 — журнал вспомогательный, запрос он ломать не должен
+        pass
+
+
+def _stack_unwatch() -> None:
+    try:
+        import faulthandler
+
+        faulthandler.cancel_dump_traceback_later()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _slow_logger(app: Flask) -> logging.Logger:
+    """Свой журнал медленных запросов — instance/slow.log (общий app.log после запуска миграций остаётся пустым:
+    Alembic пересоздаёт настройки журнала)."""
+    lg = logging.getLogger("apl.slow")
+    if not lg.handlers:
+        h = RotatingFileHandler(os.path.join(app.instance_path, "slow.log"), maxBytes=500_000, backupCount=2, encoding="utf-8")
+        h.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+        lg.addHandler(h)
+        lg.setLevel(logging.INFO)
+        lg.propagate = False
+    return lg
 
 
 def _setup_logging(app: Flask) -> None:

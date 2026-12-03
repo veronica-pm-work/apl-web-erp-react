@@ -57,6 +57,17 @@ def test_heats_status_export_and_one_mail(app, sent):
 
     page = t.get(f"/projects/{p.id}").data.decode()
     assert "Плавки: 3 из 3 заполнено" in page and "все заполнены" in page
+    from app.models import HeatCert
+
+    import os
+
+    from app.heat_insp import _cert_dir
+
+    db.session.add(HeatCert(project_id=p.id, heat_no="H-1", original_name="cert-H1.pdf", stored_name="x"))
+    db.session.commit()
+    os.makedirs(_cert_dir(p.id), exist_ok=True)
+    with open(os.path.join(_cert_dir(p.id), "x.no"), "w", encoding="utf-8") as fh:
+        fh.write("25-C-04711")
     r = t.get(f"/projects/{p.id}/route-heats")
     assert r.status_code == 200
     ws = load_workbook(io.BytesIO(r.data)).active
@@ -65,6 +76,9 @@ def test_heats_status_export_and_one_mail(app, sent):
     col = head.index("Номер плавки")
     by_code = {r_[2]: r_[col] for r_ in rows if r_ and r_[2]}
     assert by_code["703793619 поз.2"] == "H-1" and by_code["703862983 поз.7"] == "H-3" and not by_code.get("ASM-1")
+    ccol = head.index("Сертификат 3.1")
+    cert = {r_[2]: r_[ccol] for r_ in rows if r_ and r_[2]}
+    assert cert["703793619 поз.2"] == "25-C-04711" and cert["703862983 поз.7"] == "нет" and not cert.get("ASM-1")
     # мастеру выгрузка не положена (нет Excel / не технолог / не РП)
     assert login(app, "master").get(f"/projects/{p.id}/route-heats").status_code in (403, 302)
 
@@ -140,3 +154,29 @@ def test_cert_number_from_scanned_rotated_pdf(app):
     num = cert_number(c)  # OCR может ошибиться в отдельном знаке — проверяем начало и конец
     assert num.startswith("30000826-4MM") and num.endswith("MTC")
     assert os.path.isfile(os.path.join(_cert_dir(p.id), "s1.pdf.no"))  # запомнено рядом с файлом
+
+
+def test_project_page_never_runs_ocr_on_scanned_certs(app, monkeypatch):
+    """05.12.2026: страница проекта открывалась 167 с — на каждый сертификат-скан шло распознавание в четырёх поворотах.
+    Теперь страница OCR не запускает (номер читается при выгрузке «Сертификаты 3.1» и запоминается рядом с файлом)."""
+    import os
+
+    from PIL import Image
+
+    from app import heat_insp
+    from app.models import HeatCert
+
+    heat_insp._cert_no_cache.clear()  # кэш номеров общий на процесс: чужие тесты тоже кладут в него (id повторяются)
+    p = make_project()
+    db.session.add(OpRecord(op=op_of("111", "ЛР"), heat_no="H-1"))
+    db.session.commit()
+    Image.new("L", (400, 300), 255).save(os.path.join(heat_insp._cert_dir(p.id), "scan_noocr.pdf"), "PDF")
+    c = HeatCert(project_id=p.id, heat_no="H-1", original_name="s.pdf", stored_name="scan_noocr.pdf")
+    db.session.add(c)
+    db.session.commit()
+    calls = []
+    monkeypatch.setattr(heat_insp, "_ocr_cert_no", lambda path: calls.append(path) or "X-1")
+    monkeypatch.setattr(heat_insp, "_pdf_text", lambda path: calls.append(path) or "")
+    r = login(app, "tech").get(f"/projects/{p.id}")
+    assert r.status_code == 200 and not calls  # ни распознавания, ни чтения PDF
+    assert heat_insp.cert_number(c) == "X-1" and len(calls) == 2  # явный вызов (выгрузка): читает текст, затем распознаёт и запоминает

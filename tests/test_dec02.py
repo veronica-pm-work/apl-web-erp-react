@@ -168,8 +168,8 @@ def test_inspector_attaches_certificates_by_heat(app, sent):
     db.session.commit()
     c = login(app, "inspektor")
     page = c.get("/heats").data.decode()
-    assert "Сертификаты из PDF" in page and "0 из 2 плавок" in page
-    pdf_text = make_pdf(["INSPECTION CERTIFICATE EN 10204 3.1", "Heat 1A547021  C 0.02"])
+    assert "Сертификаты из PDF" in page and "0 с сертификатом" in page and "2 без сертификата" in page
+    pdf_text = make_pdf(["INSPECTION CERTIFICATE EN 10204 3.1", "Certificate No. 25-C-04711", "Heat 1A547021  C 0.02"])
     files = [(io.BytesIO(make_pdf(["blank"])), "Pipe 139.7X4 1.4404   83154.pdf"),      # по имени файла
              (io.BytesIO(pdf_text), "cert-2.pdf"),                                     # по тексту PDF
              (io.BytesIO(make_pdf(["Heat 555555"])), "other.pdf")]                     # нет такой плавки
@@ -182,7 +182,14 @@ def test_inspector_attaches_certificates_by_heat(app, sent):
     db.session.expire_all()
     got = {(x.heat_no, x.found_in) for x in HeatCert.query}
     assert got == {("83154", "имя файла"), ("1A547021", "текст PDF")}
-    assert "2 из 2 плавок" in c.get("/heats").data.decode()
+    import os
+
+    from app.heat_insp import _cert_dir
+
+    c2 = HeatCert.query.filter_by(heat_no="1A547021").one()  # номер из текста запомнен сразу при прикреплении (05.12.2026)
+    side = os.path.join(_cert_dir(p.id), c2.stored_name) + ".no"
+    assert os.path.isfile(side) and open(side, encoding="utf-8").read() == "25-C-04711"
+    assert "2 с сертификатом" in c.get("/heats").data.decode()
     cert = HeatCert.query.filter_by(heat_no="83154").one()
     assert c.get(f"/heats/cert/{cert.id}").data.startswith(b"%PDF-")
     # повторная загрузка того же файла — ничего нового
