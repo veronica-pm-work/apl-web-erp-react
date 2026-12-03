@@ -298,3 +298,21 @@ def test_tube_multi_tube_report_with_noisy_ocr():
     # плавка из имени файла без «.pdf»
     one = parse_text("25075-01-39+47 6 197 00mm\n", "25075-01_S235_40X4_H-2503526.pdf")
     assert one["heats"] == ["2503526"] and one["parts"][0]["nrs"] == ["39", "47"]
+
+
+def test_inspector_sees_heats_table_and_cert_button_in_project(app):
+    """03.12.2026: у инспектора на странице проекта — таблица «Плавки и сертификаты 3.1» первой и кнопка «⇪ Сертификаты из PDF»."""
+    from tests.test_blanks import make_project, op_of
+
+    p = make_project()
+    op_of("10", "ТЛ").record = OpRecord(heat_no="83154")
+    db.session.commit()
+    insp = add_user("inspektor", "qc")
+    db.session.add(UserDuty(user_id=insp.id, duty="heat_insp"))
+    db.session.add(UserProfile(user_id=insp.id, position="Инспектор качества", custom_modules=True))
+    db.session.add(UserModule(user_id=insp.id, module="heats"))
+    db.session.commit()
+    page = login(app, "inspektor").get(f"/projects/{p.id}").data.decode()
+    box = page.split('id="heatsb"')[1]
+    assert box.index("Плавки и сертификаты 3.1") < box.index("Позиции без плавки") and "83154" in box
+    assert "⇪ Сертификаты из PDF" in box

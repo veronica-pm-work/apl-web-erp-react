@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from . import notifications
 from .auth import _is_safe_next, roles_required
 from .excel_import import ExcelFormatError
+from .heat_insp import may_sign as heat_may_sign
 from .heats import heat_rows, heat_status
 from .pdf_import import parse_traceability_pdf
 from .production_import import parse_production
@@ -941,6 +942,7 @@ def project(project_id):
         release_blockers=len(release_blockers(p)),
         heats=heat_status(p), can_heats=_can_heats(p),
         heat_list=heat_rows(p) if _can_heats(p) else [],
+        can_certs=can(current_user, "heats") and heat_may_sign(current_user),
     )
 
 
