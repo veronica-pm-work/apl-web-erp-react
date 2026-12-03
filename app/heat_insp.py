@@ -80,23 +80,76 @@ _CERT_NO = [
     re.compile(r"(?i)\b(?:cert\.?|doc\.?)\s*(?:no\.?|nr\.?|№)\s*[:.\-]?\s*([A-Z0-9][A-Z0-9/._\-]{3,})"),
 ]
 _cert_no_cache: dict = {}
+_OCR_NO = re.compile(r"(?i)cer\w{2,3}ficate\s*no\W{0,3}\s*([^\n]{4,60})")
+
+
+def _find_cert_no(text: str, ocr: bool = False) -> str:
+    if ocr:  # распознанный скан: «Certificate No: 30000828-4MM-1500MM/2025MTC» — пробелы внутри номера убираем
+        m = _OCR_NO.search(text)
+        return re.sub(r"\s+", "", m.group(1)).strip(".,;:") if m else ""
+    for rx in _CERT_NO:
+        m = rx.search(text)
+        if m:
+            return m.group(1).rstrip(".,;:")
+    return ""
+
+
+def _ocr_cert_no(path: str) -> str:
+    """Скан сертификата (в PDF нет текста; страница может быть повёрнута): первая страница распознаётся в четырёх
+    поворотах, пока не найдётся «Certificate No». Tesseract, без него — rapidocr (как для отчётов труб)."""
+    import subprocess
+    import tempfile
+
+    import pypdfium2
+
+    from .heat_tube import OcrMissing, _rapid_text, _tesseract
+
+    try:
+        cmd = _tesseract()
+    except OcrMissing:
+        cmd = ""
+    pdf = pypdfium2.PdfDocument(path)
+    img = pdf[0].render(scale=300 / 72).to_pil().convert("L")
+    with tempfile.TemporaryDirectory() as td:
+        for ang in (0, 90, 270, 180):
+            png = os.path.join(td, f"r{ang}.png")
+            img.rotate(ang, expand=True).save(png)
+            text = ""
+            if cmd:
+                try:
+                    text = subprocess.run([cmd, png, "stdout", "-l", "eng", "--psm", "6"], capture_output=True, text=True,
+                                          timeout=90, encoding="utf-8", errors="replace").stdout
+                except (OSError, subprocess.SubprocessError):
+                    text = ""
+            if not text:
+                text = _rapid_text(png) or ""
+            val = _find_cert_no(text, ocr=True)
+            if val:
+                return val
+    return ""
 
 
 def cert_number(cert) -> str:
     """Номер сертификата, напечатанный в PDF («Certificate No.», «Zeugnis Nr.» …); не найден — пустая строка.
-    Читается из текста PDF и запоминается на время работы программы; скан без текста номера не даёт."""
+    Текстовый PDF читается из текста, скан — распознаванием (OCR). Результат запоминается рядом с файлом
+    (`<файл>.no`), чтобы не распознавать заново; в БД не пишется."""
     key = (cert.id, cert.stored_name)
     if key in _cert_no_cache:
         return _cert_no_cache[key]
+    path = os.path.join(_cert_dir(cert.project_id), cert.stored_name)
+    side = path + ".no"
     val = ""
     try:
-        text = _pdf_text(os.path.join(_cert_dir(cert.project_id), cert.stored_name))
-        for rx in _CERT_NO:
-            m = rx.search(text)
-            if m:
-                val = m.group(1).rstrip(".,;:")
-                break
-    except Exception:  # noqa: BLE001 — нет файла / битый PDF: просто без номера
+        if os.path.isfile(side):
+            with open(side, encoding="utf-8") as f:
+                val = f.read().strip()
+        else:
+            text = _pdf_text(path)
+            val = _find_cert_no(text) if text.strip() else _ocr_cert_no(path)
+            if val:  # пустое не запоминаем: не было OCR / не прочиталось — попробуем снова
+                with open(side, "w", encoding="utf-8") as f:
+                    f.write(val)
+    except Exception:  # noqa: BLE001 — нет файла / битый PDF / нет OCR: просто без номера
         val = ""
     _cert_no_cache[key] = val
     return val

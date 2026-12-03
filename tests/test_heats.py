@@ -108,3 +108,35 @@ def test_cert_number_read_from_pdf_text(app):
     assert cert_number(c) == "25-C-04711"
     page = login(app, "tech").get(f"/projects/{p.id}").data.decode()
     assert "<b>25-C-04711</b>" in page
+
+
+def test_cert_number_from_scanned_rotated_pdf(app):
+    """03.12.2026: сертификат-скан (страница повёрнута, текста нет) — номер читается распознаванием."""
+    import os
+    import shutil
+
+    import pytest
+    from PIL import Image, ImageDraw, ImageFont
+
+    from app.heat_insp import _cert_dir, cert_number
+    from app.models import HeatCert
+
+    if not shutil.which("tesseract"):
+        pytest.skip("нет Tesseract")
+    p = make_project()
+    img = Image.new("L", (1700, 1100), 255)
+    d = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.truetype("DejaVuSans.ttf", 44)
+    except OSError:
+        pytest.skip("нет шрифта")
+    d.text((100, 100), "INSPECTION CERTIFICATE EN 10204 3.1", fill=0, font=font)
+    d.text((100, 200), "Certificate No: 30000826-4MM-1500MM/2025MTC", fill=0, font=font)
+    d.text((100, 300), "Certificate Date: 26.08.2025", fill=0, font=font)
+    img.rotate(-90, expand=True).save(os.path.join(_cert_dir(p.id), "s1.pdf"), "PDF", resolution=150)
+    c = HeatCert(project_id=p.id, heat_no="H-1", original_name="s.pdf", stored_name="s1.pdf")
+    db.session.add(c)
+    db.session.commit()
+    num = cert_number(c)  # OCR может ошибиться в отдельном знаке — проверяем начало и конец
+    assert num.startswith("30000826-4MM") and num.endswith("MTC")
+    assert os.path.isfile(os.path.join(_cert_dir(p.id), "s1.pdf.no"))  # запомнено рядом с файлом
