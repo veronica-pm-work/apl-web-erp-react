@@ -17,8 +17,15 @@
     <div class="pc-title">{% if dxf and dxf.svg and not dxf.error %}Контур DXF{% else %}Контур не загружен{% endif %}</div>
     <div class="pc-pic">
       {% if dxf and dxf.svg and not dxf.error %}{{ dxf.svg|safe }}
-      {% else %}<div class="empty">Файла DXF нет. Его загружают в «Лазер: детали (DXF)».</div>{% endif %}
+      {% else %}<div class="empty">Файла DXF нет. Загрузите его кнопкой ниже или в «Лазер: детали (DXF)».</div>{% endif %}
     </div>
+    {% if can_dxf_up %}
+    <form method="post" action="{{ url_for('prod.part_dxf_upload', comp_id=comp.id) }}" enctype="multipart/form-data" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ back }}">
+      <label class="btn sec bsm" title="DXF этой детали; если в файле раскрой с несколькими деталями — возьмётся деталь с надписью «pos. {{ comp.nr }}»">⇪ {{ 'Заменить DXF' if dxf else 'Загрузить DXF' }}
+        <input type="file" name="file" accept=".dxf,.zip" hidden onchange="this.form.submit()"></label>
+      {% if dxf and not dxf.error %}<a class="btn sec bsm" href="{{ url_for('prod.laser_dxf_file', comp_id=comp.id) }}">⬇ DXF</a>{% endif %}
+    </form>{% endif %}
     {% if dxf and not dxf.error and dxf.cut_len %}
     <div class="pc-meta">
       <div><i>Длина реза</i><b class="mono">{{ (dxf.cut_len / 1000)|round(2) }} м</b></div>

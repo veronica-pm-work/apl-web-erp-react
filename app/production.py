@@ -12,7 +12,7 @@ from collections import OrderedDict
 from datetime import date, datetime
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, send_file, url_for
-from flask_login import current_user
+from flask_login import current_user, login_required
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -443,6 +443,7 @@ def part_card(comp_id):
     """«Карточка детали» (образец по gm, 03.12.2026) — только просмотр: чертёж / контур DXF, свойства, маршрут изготовления
     с отметками, примечание. Открывается значком-глазом в ведомостях. Ничего не меняет."""
     from .blanks import launched_ids
+    from .fields import can_edit
     from .menu import _BY_ID, can
 
     if not current_user.is_authenticated:
@@ -479,7 +480,8 @@ def part_card(comp_id):
     link = f"{base}/p/{uid}"
     return render_template("part_card.html", uid=uid, qr=qr_svg(link), link=link, comp=comp, product=product, project=project, standard=standard, grade=grade,
                            thick=thick, length=length, width=width, steps=steps, current=current or "—", done=done,
-                           back=back, dxf=getattr(comp, "dxf", None))
+                           back=back, dxf=getattr(comp, "dxf", None),
+                           can_dxf_up=_is_tech_user() or can_edit("lparts", "upload"))
 
 
 def STATIONS_VIEW():
@@ -824,8 +826,9 @@ def _dxf_incoming(files):
     out, skipped = [], []
     for f in files:
         name = os.path.basename((f.filename or "").replace("\\", "/"))[:200]
-        data = f.stream.read(DXF_MAX_BYTES + 1)
-        if len(data) > DXF_MAX_BYTES:
+        is_zip = name.lower().endswith(".zip")
+        data = f.stream.read((200 * 1024 * 1024 if is_zip else DXF_MAX_BYTES) + 1)  # ZIP с раскроями — до 200 МБ (03.12.2026)
+        if len(data) > (200 * 1024 * 1024 if is_zip else DXF_MAX_BYTES):
             skipped.append(f"{name} — больше 20 МБ")
         elif name.lower().endswith(".dxf"):
             out.append((name, data))
@@ -848,25 +851,41 @@ def _dxf_incoming(files):
     return out[:DXF_MAX_FILES], skipped
 
 
-@bp.post("/laser/project/<int:project_id>/dxf")
-@field_required("lparts", "upload")
-@module_required("lparts")
-def laser_dxf_upload(project_id):
-    """«⇪ DXF»: файлы или ZIP → к какой позиции (pos<Nr>_…, надпись pos=pos.<Nr>, № чертежа) → расчёт и картинка."""
+def _dxf_expand(incoming, project_id):
+    """Файл раскроя с несколькими деталями («25075-01 S10 S235JR EN10025-2.dxf», на листе надписи «pos. 129, 1 pc.») разрезается
+    на файлы по деталям «pos<Nr>_<имя>.dxf»; остальные файлы — как есть (03.12.2026, dxf_view.split_nested)."""
+    from .dxf_view import split_nested
+
+    out, tmp = [], _dxf_path(project_id, 0)
+    for name, data in incoming:
+        with open(tmp, "wb") as fh:
+            fh.write(data)
+        parts = split_nested(tmp)
+        if parts:
+            stem = re.sub(r"\.dxf$", "", name, flags=re.I)
+            out += [(f"pos{p['pos']}_{stem}.dxf"[:200], p["data"]) for p in parts]
+        else:
+            out.append((name, data))
     import os
 
-    from .blanks import launched_ids
+    if os.path.exists(tmp):
+        os.remove(tmp)
+    return out
+
+
+def _dxf_ingest(project, files, back):
+    """Общая загрузка DXF: разрезать раскрои, найти позицию, посчитать и сохранить; flash-сообщение; → redirect."""
+    import os
+
     from .dxf_view import analyze, match_component
     from .models import ComponentDxf
 
-    project = db.get_or_404(Project, project_id)
-    if project.id not in launched_ids():
-        abort(403)
-    incoming, skipped = _dxf_incoming([f for f in request.files.getlist("file") if f and f.filename])
+    incoming, skipped = _dxf_incoming(files)
     if not incoming:
         flash("Выберите DXF-файлы (можно несколько) или ZIP с ними." + (" " + "; ".join(skipped[:5]) if skipped else ""),
               "warning")
-        return redirect(url_for("prod.laser_parts", project=project.id))
+        return redirect(back)
+    incoming = _dxf_expand(incoming, project.id)
     rows = _laser_rows(project)
     ok, bad, unmatched = 0, [], []
     for name, data in incoming:
@@ -900,7 +919,88 @@ def laser_dxf_upload(project_id):
     if skipped:
         msg += f"; пропущено: {'; '.join(skipped[:3])}"
     flash(msg + ".", "success" if ok and not (bad or unmatched) else "warning")
-    return redirect(url_for("prod.laser_parts", project=project.id))
+    return redirect(back)
+
+
+def _is_tech_user() -> bool:
+    return current_user.is_super or current_user.role in ("technologist", "techhead")
+
+
+@bp.post("/laser/project/<int:project_id>/dxf")
+@field_required("lparts", "upload")
+@module_required("lparts")
+def laser_dxf_upload(project_id):
+    """«⇪ DXF»: файлы или ZIP → к какой позиции (pos<Nr>_…, надпись pos=pos.<Nr>, № чертежа) → расчёт и картинка."""
+    from .blanks import launched_ids
+
+    project = db.get_or_404(Project, project_id)
+    if project.id not in launched_ids():
+        abort(403)
+    return _dxf_ingest(project, [f for f in request.files.getlist("file") if f and f.filename],
+                       url_for("prod.laser_parts", project=project.id))
+
+
+@bp.post("/projects/<int:project_id>/dxf")
+@login_required
+def tech_dxf_upload(project_id):
+    """Технолог: «⇪ DXF» на странице проекта (03.12.2026) — раскрои по толщине и марке или DXF деталей; без запуска в производство."""
+    if not _is_tech_user():
+        abort(403)
+    project = db.get_or_404(Project, project_id)
+    return _dxf_ingest(project, [f for f in request.files.getlist("file") if f and f.filename],
+                       url_for("main.project", project_id=project.id))
+
+
+@bp.post("/part/<int:comp_id>/dxf")
+@login_required
+def part_dxf_upload(comp_id):
+    """Загрузить DXF прямо в карточку детали (технолог или у кого есть колонка «Загрузка» модуля «Лазер: детали»):
+    файл относится к этой детали без поиска позиции; раскрой с несколькими деталями — берётся деталь с её Nr."""
+    import os
+
+    from .dxf_view import analyze, split_nested
+    from .fields import can_edit
+    from .models import ComponentDxf
+
+    comp = db.get_or_404(Component, comp_id)
+    project = comp.product.project
+    if not (_is_tech_user() or can_edit("lparts", "upload")):
+        abort(403)
+    back = url_for("prod.part_card", comp_id=comp.id, back=request.form.get("back") or None)
+    files, skipped = _dxf_incoming([f for f in request.files.getlist("file") if f and f.filename][:1])
+    if not files:
+        flash("Выберите файл DXF." + (" " + "; ".join(skipped) if skipped else ""), "warning")
+        return redirect(back)
+    name, data = files[0]
+    tmp = _dxf_path(project.id, 0)
+    with open(tmp, "wb") as fh:
+        fh.write(data)
+    parts = split_nested(tmp)
+    if parts:
+        mine = [p for p in parts if p["pos"].strip() == comp.nr.strip()]
+        if not mine:
+            os.remove(tmp)
+            flash(f"В файле {name} нет надписи «pos. {comp.nr}» — деталь не найдена (есть: "
+                  f"{', '.join(p['pos'] for p in parts[:10])}).", "warning")
+            return redirect(back)
+        with open(tmp, "wb") as fh:
+            fh.write(mine[0]["data"])
+        stem = re.sub(r"\.dxf$", "", name, flags=re.I)
+        name = f"pos{comp.nr}_{stem}.dxf"
+    info = analyze(tmp)
+    if info["error"]:
+        os.remove(tmp)
+        flash(f"{name}: {info['error']}.", "warning")
+        return redirect(back)
+    os.replace(tmp, _dxf_path(project.id, comp.id))
+    rec = comp.dxf or ComponentDxf(component=comp)
+    rec.filename, rec.uploaded_by = name[:200], current_user._get_current_object()
+    for k in ("cut_len", "pierces", "bbox_w", "bbox_h", "svg", "error"):
+        setattr(rec, k, info[k])
+    db.session.add(rec)
+    db.session.commit()
+    flash(f"DXF загружен в карточку детали Nr {comp.nr}.", "success")
+    return redirect(back)
 
 
 def _dxf_rows_or_403(project_id):
@@ -936,12 +1036,6 @@ def laser_dxf_file(comp_id):
 def laser_dxf_zip(project_id):
     """«⬇ DXF для станка»: отмеченные (или все невырезанные / все) → ZIP, папки по толщине и марке, как LR.
     Пишется, кто и когда скачал (dxf_download)."""
-    import os
-    import zipfile
-
-    from .dxf_view import folder_name, safe_name
-    from .models import DxfDownload
-
     project, rows = _dxf_rows_or_403(project_id)
     picked = {int(x) for x in request.form.getlist("op") if x.isdigit()}
     scope = request.form.get("scope", "")
@@ -949,10 +1043,21 @@ def laser_dxf_zip(project_id):
         rows = [r for r in rows if r["op"].id in picked]
     elif scope == "open":
         rows = [r for r in rows if r["state"] != "d"]
+    return _dxf_zip(project, rows, url_for("prod.laser_parts", project=project.id))
+
+
+def _dxf_zip(project, rows, back):
+    """ZIP с DXF позиций: папки по толщине и марке, как LR; пишется, кто и когда скачал (dxf_download)."""
+    import os
+    import zipfile
+
+    from .dxf_view import folder_name, safe_name
+    from .models import DxfDownload
+
     rows = [r for r in rows if r["comp"].dxf is not None and os.path.isfile(_dxf_path(project.id, r["comp"].id))]
     if not rows:
         flash("Нет DXF для выбранных позиций — сначала загрузите DXF («⇪ DXF»).", "warning")
-        return redirect(url_for("prod.laser_parts", project=project.id))
+        return redirect(back)
     buf = io.BytesIO()
     used = set()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -970,6 +1075,17 @@ def laser_dxf_zip(project_id):
     buf.seek(0)
     return send_file(buf, as_attachment=True, mimetype="application/zip",
                      download_name="DXF " + re.sub(r"[^\w.-]+", "-", project.number) + ".zip")
+
+
+@bp.get("/projects/<int:project_id>/dxf.zip")
+@login_required
+def tech_dxf_zip(project_id):
+    """Технолог: все загруженные DXF части проекта одним ZIP (03.12.2026)."""
+    if not _is_tech_user():
+        abort(403)
+    project = db.get_or_404(Project, project_id)
+    return _dxf_zip(project, _laser_rows(project), url_for("main.project", project_id=project.id))
+
 
 @bp.get("/laser/parts")
 @module_required("lparts")

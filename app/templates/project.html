@@ -49,6 +49,12 @@
       {% if is_tech %}
       <a class="btn sec bsm" href="{{ url_for('main.start_order' if current_user.role == 'techhead' else 'main.projects') }}"
          title="Обновить маршрут этого проекта или дозагрузить в него компоненты: маршрутка Excel («Маршрут по компонентам», «Маршрут по операциям», «Контроль производства») или PDF «Traceability List». Выполненные работы не сбрасываются."><span class="ic" aria-hidden="true">↑</span>Маршрут</a>
+      <form method="post" action="{{ url_for('prod.tech_dxf_upload', project_id=project.id) }}" enctype="multipart/form-data" class="inl">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="btn sec bsm" title="DXF раскроя по толщине и марке (файл с несколькими деталями и надписями «pos. 129, 1 pc.» разрезается на детали) или DXF отдельных деталей; можно несколько файлов или ZIP"><span class="ic" aria-hidden="true">↑</span>DXF
+          <input type="file" name="file" accept=".dxf,.zip" multiple hidden onchange="this.form.submit()"></label>
+      </form>
+      <a class="btn sec bsm" href="{{ url_for('prod.tech_dxf_zip', project_id=project.id) }}" title="Все загруженные DXF этой части проекта одним ZIP (папки по толщине и марке)"><span class="ic" aria-hidden="true">↓</span>DXF одним ZIP</a>
       <form method="post" action="{{ url_for('mat.upload', project_id=project.id) }}" enctype="multipart/form-data" class="inl">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label class="btn sec bsm" title="Excel «Итоги по материалам» из учётной системы: сколько материала уйдёт на проект"><span class="ic" aria-hidden="true">↑</span>Материалы

@@ -182,6 +182,118 @@ def analyze(path: str) -> dict:
     return res
 
 
+POS_LABEL = re.compile(r"pos\.?\s*([0-9A-Za-zА-Яа-я.\-]+?)\s*[,;]", re.I)  # надпись раскроя «25075/01 pos. 129, 1 pc.»
+QTY_LABEL = re.compile(r"(\d+)\s*pc", re.I)
+
+
+def _plain(e) -> str:
+    return e.plain_text() if e.dxftype() == "MTEXT" else e.dxf.text
+
+
+def split_nested(path: str) -> list:
+    """Файл раскроя на несколько деталей («25075-01 S10 S235JR EN10025-2.dxf»: на листе детали с надписями «pos. 129, 1 pc.»)
+    → [{'pos', 'qty', 'data': байты DXF одной детали}]. Контуры собираются из сцепленных элементов; контур внутри другого —
+    отверстие; надпись относится к контуру, внутри габарита которого стоит (иначе — к ближайшему). Нет надписей «pos.» — [] (файл берётся как есть)."""
+    import io
+
+    import ezdxf
+
+    try:
+        doc = ezdxf.readfile(path)
+    except Exception:  # noqa: BLE001
+        return []
+    msp = doc.modelspace()
+    labels = []
+    for e in msp:
+        if e.dxftype() in ("MTEXT", "TEXT"):
+            t = _plain(e)
+            m = POS_LABEL.search(t + ",")
+            if m:
+                q = QTY_LABEL.search(t)
+                labels.append((m.group(1), int(q.group(1)) if q else None, (e.dxf.insert.x, e.dxf.insert.y)))
+    if not labels:
+        return []
+    ents = _entities(msp)
+    items = []  # (элемент, точки, замкнут)
+    for e in ents:
+        pl = _polylines([e], 0.05)
+        if pl:
+            items.append((e, pl[0][0], pl[0][1]))
+    parent = list(range(len(items)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    key = lambda pt: (round(pt[0] / TOL), round(pt[1] / TOL))  # noqa: E731
+    seen = {}
+    for i, (_, pts, closed) in enumerate(items):
+        if closed:
+            continue
+        for end in (pts[0], pts[-1]):
+            k = key(end)
+            if k in seen:
+                a, b = find(i), find(seen[k])
+                if a != b:
+                    parent[a] = b
+            else:
+                seen[k] = i
+    comps = {}
+    for i in range(len(items)):
+        comps.setdefault(find(i), []).append(i)
+    boxes = []
+    for idx in comps.values():
+        xs = [x for i in idx for x, _ in items[i][1]]
+        ys = [y for i in idx for _, y in items[i][1]]
+        boxes.append((min(xs), min(ys), max(xs), max(ys), idx))
+    boxes.sort(key=lambda b: -((b[2] - b[0]) * (b[3] - b[1])))
+    outers = []  # [bbox, [индексы элементов]]
+    for x0, y0, x1, y1, idx in boxes:
+        for o in outers:
+            ox0, oy0, ox1, oy1 = o[0]
+            if x0 >= ox0 - TOL and y0 >= oy0 - TOL and x1 <= ox1 + TOL and y1 <= oy1 + TOL:
+                o[1].extend(idx)
+                break
+        else:
+            outers.append([(x0, y0, x1, y1), list(idx)])
+
+    def dist(box, pt):
+        dx = max(box[0] - pt[0], 0, pt[0] - box[2])
+        dy = max(box[1] - pt[1], 0, pt[1] - box[3])
+        return math.hypot(dx, dy)
+
+    owner = {}  # номер контура → [(pos, qty)]
+    for pos, qty, pt in labels:
+        inside = [n for n, o in enumerate(outers) if dist(o[0], pt) == 0]
+        n = min(inside, key=lambda k: (outers[k][0][2] - outers[k][0][0]) * (outers[k][0][3] - outers[k][0][1])) if inside \
+            else min(range(len(outers)), key=lambda k: dist(outers[k][0], pt))
+        owner.setdefault(n, []).append((pos, qty))
+    result, taken = [], set()
+    for n, labs in sorted(owner.items()):
+        pos = labs[0][0]
+        if pos in taken:
+            continue
+        taken.add(pos)
+        new = ezdxf.new("R2010")
+        new.layers.add("Outline")
+        nm = new.modelspace()
+        for i in outers[n][1]:
+            ent = items[i][0]
+            try:
+                nm.add_foreign_entity(ent)
+            except Exception:  # noqa: BLE001 — элемент, который не переносится, пропускаем
+                continue
+        for e in nm:
+            e.dxf.layer = "Outline"
+        buf = io.StringIO()
+        new.write(buf)
+        qty = next((q for p, q in labs if q), None)
+        result.append({"pos": pos, "qty": qty, "data": buf.getvalue().encode("utf-8")})
+    return result
+
+
 POS_NAME = re.compile(r"pos\.?\s*([0-9A-Za-zА-Яа-я.\-]+?)_", re.I)
 POS_TEXT = re.compile(r"pos=pos\.\s*([0-9A-Za-zА-Яа-я.\-]+?)\s*[,;\s]", re.I)
 
@@ -201,6 +313,9 @@ def match_component(name: str, text: str, rows):
             for r in cands:  # одинаковый Nr в разных изделиях части — уточняем по № чертежа
                 if r["comp"].code and r["comp"].code in stem:
                     return r
+    m = re.search(r"\d{5}-\d+\s*P(\d+)$", stem, re.I)  # «25075-01P186.dxf» — одна деталь, Nr в конце имени
+    if m and m.group(1) in by_nr and len(by_nr[m.group(1)]) == 1:
+        return by_nr[m.group(1)][0]
     low = stem.lower()
     hits = [r for r in rows if r["comp"].code and r["comp"].code.lower() in low]
     if len(hits) == 1:
