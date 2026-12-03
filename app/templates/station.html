@@ -14,6 +14,13 @@
     <a class="fl{{ ' on' if show_archive }}" href="{{ url_for('blk.station_page', sid=sid, archive=1) }}">Архив{% if archived_count %} ({{ archived_count }}){% endif %}</a>
   </div>{% endif %}
 </div>
+{% if sid == 'tube' and can_edit('tube', 'heat') and not show_archive %}
+<form method="post" action="{{ url_for('blk.tube_heat_dir_set') }}" class="inl" style="margin:0 0 10px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="text" name="path" value="{{ tube_dir }}" placeholder="Папка с отчётами раскроя труб (.yxy / PDF), например P:\DB\PDF\Tube" style="width:420px">
+  <button class="btn sec bsm">Сохранить папку</button>
+  <span class="mu sm">кнопка «⟳ Плавки из папки» — внутри части проекта</span></form>
+{% endif %}
 {% if sid == 'saw' and can_edit('saw', 'heat') and not show_archive %}
 <form method="post" action="{{ url_for('blk.saw_xls') }}" enctype="multipart/form-data" class="inl" style="margin:0 0 10px">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -67,11 +74,36 @@
       <label class="btn sec bsm" title="Отчёты раскроя труб (PDF или файлы CypTube .yxy, можно несколько): номер плавки трубы — в «Номер плавки» деталей. Сначала предпросмотр.">⇪ Плавки из PDF / .yxy
         <input type="file" name="file" accept=".pdf,.yxy" multiple hidden onchange="this.form.submit()"></label>
     </form>{% endif %}
+    {% if sid == 'tube' and edit_heat %}
+    <form method="post" action="{{ url_for('blk.tube_heat_scan', project_id=project.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn sec bsm" title="Ищет в папке {{ tube_dir or '(папка не задана — укажите ниже)' }} файлы раскроя (.yxy / PDF) с номером {{ project.number }}. Сначала предпросмотр.">⟳ Плавки из папки</button>
+    </form>{% endif %}
+    {% if sid in ('tube', 'saw') and edit_heat %}
+    <details class="sm" style="display:inline-block"{% if not (tube_dir if sid == 'tube' else saw_dir) %} open{% endif %}>
+      <summary class="lnk">{{ 'Папка с отчётами раскроя' if sid == 'tube' else 'Папка со сканами' }}: {{ (tube_dir if sid == 'tube' else saw_dir) or 'не задана' }}</summary>
+      <form method="post" action="{{ url_for('blk.tube_heat_dir_set' if sid == 'tube' else 'blk.saw_heat_dir_set') }}" class="inl">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="project_id" value="{{ project.id }}">
+        <input type="text" name="path" value="{{ tube_dir if sid == 'tube' else saw_dir }}" size="46" placeholder="{{ 'например P:\\DB\\PDF\\Tube' if sid == 'tube' else 'например P:\\DB\\PDF\\Pila' }}" aria-label="Папка">
+        <button class="btn sec bsm">Сохранить папку</button></form>
+    </details>{% endif %}
     {% if sid == 'plasma' and edit_heat %}
     <form method="post" action="{{ url_for('blk.plasma_heat_files', project_id=project.id) }}" enctype="multipart/form-data" class="inl">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label class="btn sec bsm" title="Отчёты раскроя плазмы (OXPS из MGM-PLASMA или PDF, можно несколько): плавка листа — в «Номер плавки» деталей. Сначала предпросмотр.">⇪ Плавки из файлов
         <input type="file" name="file" accept=".oxps,.pdf" multiple hidden onchange="this.form.submit()"></label>
+    </form>{% endif %}
+    {% if sid == 'saw' and edit_heat %}
+    <form method="post" action="{{ url_for('blk.saw_heat_scan', project_id=project.id) }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn sec bsm" title="Ищет в сканах папки {{ saw_dir }} заказ {{ project.number }}. Сначала предпросмотр, пишется только отмеченное.">⟳ Плавки из сканов</button>
+    </form>{% endif %}
+    {% if sid == 'saw' and edit_heat %}
+    <form method="post" action="{{ url_for('blk.saw_heat_files', project_id=project.id) }}" enctype="multipart/form-data" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="btn sec bsm" title="Фото листа (jpg, png) или скан PDF, можно несколько: выбираете сами, не из папки. Сначала предпросмотр.">⇪ Плавки из фото / PDF
+        <input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,image/*" multiple hidden onchange="this.form.submit()"></label>
     </form>{% endif %}
     {% if edit_cut and (all_done or manual_archive) %}
     <form method="post" action="{{ url_for('blk.station_archive', sid=sid, project_id=project.id) }}" class="inl">

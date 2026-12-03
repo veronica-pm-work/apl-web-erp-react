@@ -4,8 +4,8 @@
 {% block title %}Плавки пилы из сканов · APL Production{% endblock %}
 {% block ctx %}{% endblock %}
 {% block content %}
-<div class="crumb"><a href="{{ url_for('blk.station_page', sid='saw') }}">Пила</a> › Плавки из сканов</div>
-<div class="ord-head"><h1>Плавки пилы из сканов</h1>
+<div class="crumb"><a href="{{ url_for('blk.station_page', sid='saw') }}">Пила</a>{% if project %} › <a href="{{ url_for('blk.station_page', sid='saw', project=project.id) }}">{{ project.number }}</a>{% endif %} › Плавки из сканов</div>
+<div class="ord-head"><h1>Плавки пилы из сканов{% if project %} · {{ project.number }}{% endif %}</h1>
   <span class="mu">Папка: {{ source }} · PDF: {{ n_files }} · проверьте по скану, отметьте «да» и нажмите «Записать» — без этого ничего не меняется</span></div>
 {% if n_left %}<section class="ocard st-act"><div class="ocard-top"><div class="ocard-name">
   <b>Прочитано не всё.</b> Осталось файлов: {{ n_left }}. Нажмите «Плавки из папки» ещё раз — прочитанные запомнены, продолжится с остального.</div></div></section>{% endif %}

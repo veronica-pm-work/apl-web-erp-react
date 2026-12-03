@@ -309,6 +309,48 @@ def _only_wall_differs(desc: str, comp) -> bool:
     return len(miss) <= 1 and max(want) not in miss
 
 
+DIR_SETTING = "tube.heat_dir"
+CACHE_FILE = "heattube_cache.json"
+
+
+def folder() -> str:
+    from .extensions import db
+    from .models import Setting
+
+    s = db.session.get(Setting, DIR_SETTING)
+    return (s.value if s else "") or ""
+
+
+def set_folder(path: str) -> None:
+    from .extensions import db
+    from .models import Setting
+
+    s = db.session.get(Setting, DIR_SETTING) or Setting(key=DIR_SETTING, value="")
+    s.value = path.strip()[:500]
+    db.session.add(s)
+    db.session.commit()
+
+
+def scan_paths(root: str, project) -> list:
+    """Файлы раскроя труб (.yxy и PDF) папки и подпапок для части проекта (05.12.2026, «Плавки из папки» трубного лазера):
+    те, в имени которых есть номер заказа («25075-01», «25075_01», «25075/01», «2507501»); если по имени нет ничего —
+    все .yxy (они читаются быстро, без распознавания)."""
+    import os
+
+    order, _, frac = project.number.split()[0].partition("/")
+    rx = re.compile(r"(?<!\d)" + re.escape(order) + r"\D?" + re.escape(frac or "") + r"(?!\d)")
+    allp = []
+    for base, _dirs, files in os.walk(root):
+        allp += [os.path.join(base, n) for n in sorted(files) if n.lower().endswith((".pdf", ".yxy"))]
+    named = [x for x in allp if rx.search(os.path.basename(x))]
+    return named or [x for x in allp if x.lower().endswith(".yxy")]
+
+
+def parse_any(path: str, name: str) -> dict:
+    """Разбор файла папки по расширению: .yxy — CypTube без распознавания, остальное — PDF (текст или распознавание)."""
+    return parse_yxy(path, name) if name.lower().endswith(".yxy") else parse_pdf(path, name)
+
+
 def plan(project, parsed: list) -> dict:
     """{rows: [{file, raw, nr, op_id, code, heat, current, ok, why, action}], skipped_files: [(файл, причина)]}."""
     from .blanks import _ops

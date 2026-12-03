@@ -287,6 +287,18 @@ def _status(r) -> str:
     return "wait" if r["waits"] else "ready"
 
 
+def _dir_back(sid: str) -> str:
+    """Куда вернуться после сохранения папки: в часть проекта, если форма была в ней."""
+    pid = request.form.get("project_id", type=int)
+    return url_for("blk.station_page", sid=sid, project=pid) if pid else url_for("blk.station_page", sid=sid)
+
+
+def _tube_dir() -> str:
+    from .heat_tube import folder
+
+    return folder()
+
+
 def _saw_dir() -> str:
     from .heat_saw import folder
 
@@ -314,7 +326,7 @@ def station_page(sid):
                     .join(ComponentOperation, ComponentOperation.component_id == Component.id)
                     .filter(ComponentOperation.code.in_(list(st["codes"]))).distinct()} - launched
     ctx = {"st": st, "sid": sid, "parts": parts, "show_archive": show_archive, "waiting_launch": len(not_launched),
-           "archive_days": ARCHIVE_AFTER_DAYS, "saw_dir": _saw_dir() if sid == "saw" else "",
+           "archive_days": ARCHIVE_AFTER_DAYS, "saw_dir": _saw_dir() if sid == "saw" else "", "tube_dir": _tube_dir() if sid == "tube" else "",
            "archived_count": len([p for p in totals if p in gone]) if see_archive else 0}
     if not project_id:
         return render_template("station.html", project=None, **ctx)
@@ -484,15 +496,16 @@ def saw_heat_dir_set():
     path = request.form.get("path", "").strip().strip('"')
     if path and not os.path.isdir(path):
         flash(f"Папка «{path}» не найдена на сервере.", "danger")
-        return redirect(url_for("blk.station_page", sid="saw"))
+        return redirect(_dir_back("saw"))
     set_folder(path)
     flash("Папка со сканами пилы сохранена." if path else "Папка со сканами пилы убрана.", "success")
-    return redirect(url_for("blk.station_page", sid="saw"))
+    return redirect(_dir_back("saw"))
 
 
-@bp.post("/blanks/saw/heat-scan")
+@bp.post("/blanks/saw/heat-scan", defaults={"project_id": None})
+@bp.post("/blanks/saw/project/<int:project_id>/heat-scan")
 @login_required
-def saw_heat_scan():
+def saw_heat_scan(project_id=None):
     """«⟳ Плавки из папки (сканы)»: PDF-сканы ведомости пилы → предпросмотр «как прочитано» с галочками (app/heat_saw.py)."""
     import json
     import uuid
@@ -505,6 +518,10 @@ def saw_heat_scan():
     if not can_edit("saw", "heat"):
         abort(403)
     root = folder()
+    only = None
+    if project_id is not None:  # из карточки части проекта: только этот проект (05.12.2026)
+        from .models import Project
+        only = db.get_or_404(Project, project_id)
     if not root or not os.path.isdir(root):
         flash("Папка со сканами пилы не задана или недоступна — укажите её над ведомостью.", "warning")
         return redirect(url_for("blk.station_page", sid="saw"))
@@ -516,11 +533,57 @@ def saw_heat_scan():
     token = uuid.uuid4().hex
     with open(os.path.join(uploads_dir("sawscan", token), "parsed.json"), "w", encoding="utf-8") as fh:
         json.dump(parsed, fh, ensure_ascii=False)
-    result = plan(parsed)
-    return render_template("saw_heat_scan.html", token=token, source=root, n_files=len(paths), n_left=n_left,
+    if only is not None:
+        with open(os.path.join(uploads_dir("sawscan", token), "only.txt"), "w", encoding="utf-8") as fh:
+            fh.write(only.number.split()[0])
+    result = plan(parsed, only.number.split()[0] if only is not None else None)
+    return render_template("saw_heat_scan.html", token=token, project=only, source=root, n_files=len(paths), n_left=n_left,
                            errors=[(p["name"], p["error"]) for p in parsed if p.get("error")],
                            n_sug=sum(1 for r in result["rows"] if r.get("suggest") and r["action"] != "уже есть"),
                            **result)
+
+
+@bp.post("/blanks/saw/project/<int:project_id>/heat-files")
+@login_required
+def saw_heat_files(project_id):
+    """«⇪ Плавки из фото / PDF» пилы: файлы выбирает человек (фото листа с телефона или скан), не из папки;
+    читаются так же, как папка, только для этой части проекта → предпросмотр с галочками."""
+    import json
+    import uuid
+
+    from .heat_saw import IMAGE_EXT, parse_scan, plan
+    from .production_store import uploads_dir
+
+    _station_or_404("saw")
+    if not can_edit("saw", "heat"):
+        abort(403)
+    project = db.get_or_404(Project, project_id)
+    back = url_for("blk.station_page", sid="saw", project=project.id)
+    files = [f for f in request.files.getlist("file") if f and f.filename]
+    if not files:
+        flash("Выберите фото листа или скан (jpg, png, PDF).", "warning")
+        return redirect(back)
+    token = uuid.uuid4().hex
+    folder = uploads_dir("sawscan", token)
+    parsed = []
+    for k, f in enumerate(files[:20]):
+        name = os.path.basename(f.filename.replace("\\", "/"))[:200]
+        ext = os.path.splitext(name)[1].lower()
+        if ext not in (".pdf",) + IMAGE_EXT:
+            parsed.append({"name": name, "ocr": False, "lines": [], "error": "не PDF и не фото (jpg, png)"})
+            continue
+        path = os.path.join(folder, f"{k}{ext}")
+        f.save(path)
+        parsed.append(parse_scan(path, name))
+    only = project.number.split()[0]
+    with open(os.path.join(folder, "parsed.json"), "w", encoding="utf-8") as fh:
+        json.dump(parsed, fh, ensure_ascii=False)
+    with open(os.path.join(folder, "only.txt"), "w", encoding="utf-8") as fh:
+        fh.write(only)
+    result = plan(parsed, only)
+    return render_template("saw_heat_scan.html", token=token, project=project, source="выбранные файлы", n_files=len(files), n_left=0,
+                           errors=[(p["name"], p["error"]) for p in parsed if p.get("error")],
+                           n_sug=sum(1 for r in result["rows"] if r.get("suggest") and r["action"] != "уже есть"), **result)
 
 
 @bp.post("/blanks/saw/heat-scan/<token>")
@@ -544,10 +607,18 @@ def saw_heat_scan_apply(token):
         return redirect(url_for("blk.station_page", sid="saw"))
     with open(path, encoding="utf-8") as fh:
         parsed = json.load(fh)
-    n = apply(plan(parsed)["rows"], current_user._get_current_object(), confirmed=request.form.getlist("confirm"))
+    only, only_file = None, os.path.join(folder, "only.txt")
+    if os.path.exists(only_file):
+        with open(only_file, encoding="utf-8") as fh:
+            only = fh.read().strip() or None
+    n = apply(plan(parsed, only)["rows"], current_user._get_current_object(), confirmed=request.form.getlist("confirm"))
     shutil.rmtree(folder, ignore_errors=True)
     flash(f"Записано плавок пилы: {n}.", "success" if n else "warning")
-    return redirect(url_for("blk.station_page", sid="saw"))
+    proj = None
+    if only:
+        from .heat_saw import known_projects
+        proj = known_projects().get(only)
+    return redirect(url_for("blk.station_page", sid="saw", project=proj.id) if proj else url_for("blk.station_page", sid="saw"))
 
 
 @bp.post("/blanks/<sid>/<int:op_id>/heat")
@@ -575,6 +646,58 @@ def _tube_project_or_403(project_id):
     if project.id not in launched_ids():
         abort(403)
     return project
+
+
+@bp.post("/blanks/tube/heat-dir")
+@login_required
+def tube_heat_dir_set():
+    """Папка с отчётами раскроя труб (.yxy / PDF): одна на всех; сервер читает её у себя на диске."""
+    from .heat_tube import set_folder
+
+    _station_or_404("tube")
+    if not can_edit("tube", "heat"):
+        abort(403)
+    path = request.form.get("path", "").strip().strip('"')
+    if path and not os.path.isdir(path):
+        flash(f"Папка «{path}» не найдена на сервере.", "danger")
+        return redirect(_dir_back("tube"))
+    set_folder(path)
+    flash("Папка с отчётами раскроя труб сохранена." if path else "Папка с отчётами раскроя труб убрана.", "success")
+    return redirect(_dir_back("tube"))
+
+
+@bp.post("/blanks/tube/project/<int:project_id>/heat-scan")
+@login_required
+def tube_heat_scan(project_id):
+    """«⟳ Плавки из папки» трубного лазера: файлы этой части проекта (.yxy и PDF) → тот же предпросмотр, что при загрузке
+    файлов; запись — «Записать плавки» (tube_heat_pdf_apply)."""
+    import json
+    import uuid
+
+    from .heat_pdf import parse_many
+    from .heat_tube import CACHE_FILE, folder, parse_any, plan, scan_paths
+    from .production_store import uploads_dir
+
+    project = _tube_project_or_403(project_id)
+    if not can_edit("tube", "heat"):
+        abort(403)
+    root = folder()
+    back = url_for("blk.station_page", sid="tube", project=project.id)
+    if not root or not os.path.isdir(root):
+        flash("Папка с отчётами раскроя труб не задана или недоступна — укажите её на странице «Трубный лазер».", "warning")
+        return redirect(back)
+    paths = scan_paths(root, project)
+    if not paths:
+        flash(f"В папке «{root}» нет файлов раскроя (.yxy / PDF) для {project.number}.", "warning")
+        return redirect(back)
+    parsed, n_left = parse_many(paths, parser=parse_any, cache_file=CACHE_FILE)
+    token = uuid.uuid4().hex
+    with open(os.path.join(uploads_dir("heatpdf", token), "parsed.json"), "w", encoding="utf-8") as fh:
+        json.dump(parsed, fh, ensure_ascii=False)
+    result = plan(project, parsed)
+    return render_template("laser_heat_pdf.html", project=project, token=token, tube=True, **result, source=root,
+                           n_files=len(paths), n_left=n_left,
+                           n_ok=sum(1 for r in result["rows"] if r["ok"] and r["action"] != "уже есть"))
 
 
 @bp.post("/blanks/tube/project/<int:project_id>/heat-pdf")
