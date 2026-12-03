@@ -704,7 +704,7 @@ def laser_heat_scan(project_id):
     import uuid
 
     from .blanks import launched_ids
-    from .heat_pdf import folder, parse_pdf, plan, scan_folder
+    from .heat_pdf import folder, parse_many, plan, scan_folder
     from .production_store import uploads_dir
 
     project = db.get_or_404(Project, project_id)
@@ -719,14 +719,14 @@ def laser_heat_scan(project_id):
         flash(f"В папке «{root}» нет PDF для {project.number} с листами из ведомости"
               + (f" (есть, но не подходят: {len(not_sheet)})." if not_sheet else "."), "warning")
         return redirect(url_for("prod.laser", project=project.id))
-    parsed = [parse_pdf(p, os.path.basename(p)) for p in paths[:100]]
+    parsed, n_left = parse_many(paths)  # все файлы; прочитанные запоминаются, за раз — не дольше минуты (SCAN_BUDGET)
     token = uuid.uuid4().hex
     with open(os.path.join(uploads_dir("heatpdf", token), "parsed.json"), "w", encoding="utf-8") as fh:
         json.dump(parsed, fh, ensure_ascii=False)
     result = plan(project, parsed, quiet_foreign=True)
     result["skipped_files"] = not_sheet + result["skipped_files"]
     return render_template("laser_heat_pdf.html", project=project, token=token, **result, source=root,
-                           n_files=len(paths),
+                           n_files=len(paths), n_left=n_left,
                            n_ok=sum(1 for r in result["rows"] if r["ok"] and r["action"] != "уже есть"),
                            n_sug=sum(1 for r in result["rows"] if r.get("suggest") and r["action"] != "уже есть"))
 

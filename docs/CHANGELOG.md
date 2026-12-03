@@ -1,3 +1,7 @@
+## 03.12.2026 — «Плавки из папки»: все PDF, а не первые 100
+- `heat_pdf.parse_many`: читает все PDF папки, результат запоминает в `instance/heatpdf_cache.json`, за нажатие — до 60 с; на странице предпросмотра — «Прочитано N из M».
+- Обновлено: `docs/05` («Плавки из папки»). Затронуто: `app/heat_pdf.py`, `app/production.py` (`laser_heat_scan`), `laser_heat_pdf.html`, тест `test_folder_scan_reads_all_files_in_portions_with_cache`.
+
 ## 03.12.2026 — Записана идея: Telegram — группа с вкладками, теги, «Беру»
 - `docs/11_manual.md` раздел 11.18 (дополнение 03.12.2026); код не менялся.
 

@@ -10,7 +10,8 @@
   <a href="{{ url_for('prod.laser', project=project.id) }}">{{ project.number }}</a> › Плавки из PDF</div>{% endif %}
 <div class="ord-head"><h1>Плавки из PDF · {{ project.number }}</h1>
   <span class="mu">проверьте и нажмите «Записать» — без этого ничего не меняется</span></div>
-{% if source %}<p class="mu sm">Папка: <b>{{ source }}</b> · PDF этой части проекта с листами из ведомости: {{ n_files }}</p>{% endif %}
+{% if source %}<p class="mu sm">Папка: <b>{{ source }}</b> · PDF этой части проекта с листами из ведомости: {{ n_files }}</p>
+{% if n_left %}<div class="ocard st-act"><p class="sm"><b>Прочитано {{ n_files - n_left }} из {{ n_files }} PDF.</b> Осталось {{ n_left }} — вернитесь и нажмите «⟳ Плавки из папки» ещё раз: уже прочитанные не читаются заново, разбор продолжится. «Записать» можно нажать и сейчас — запишется то, что найдено.</p></div>{% endif %}{% endif %}
 
 {% set good = rows|selectattr('ok')|list %}{% set sugg = rows|selectattr('suggest')|list %}{% set bad = rows|rejectattr('ok')|rejectattr('suggest')|list %}
 <div class="stat-pills">

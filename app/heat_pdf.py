@@ -218,6 +218,57 @@ def parse_pdf(path: str, name: str) -> dict:
 
 # ---------------------------------------------------------------- папка с отчётами раскроя (кнопка «Плавки из папки»)
 
+CACHE_FILE = "heatpdf_cache.json"  # instance/: результат разбора каждого PDF (путь + размер + время) — повторно не читаются
+SCAN_BUDGET = 60.0                 # секунд на один нажатие «Плавки из папки»; остальное — следующим нажатием
+
+
+def _cache_path() -> str:
+    import os
+
+    from flask import current_app
+
+    return os.path.join(current_app.instance_path, CACHE_FILE)
+
+
+def parse_many(paths, budget=None):
+    """Разбор PDF папки с запоминанием: уже читанные (тот же размер и время) берутся из кэша; новые читаются, пока не
+    выйдет `budget` секунд (хотя бы один файл за раз). → (разобранные, сколько ещё не прочитано)."""
+    import json
+    import os
+    import time
+
+    budget = SCAN_BUDGET if budget is None else budget
+    try:
+        with open(_cache_path(), encoding="utf-8") as fh:
+            cache = json.load(fh)
+    except (OSError, ValueError):
+        cache = {}
+    t0, new, left, parsed = time.monotonic(), 0, 0, []
+    for p in paths:
+        try:
+            st = os.stat(p)
+            sig = [st.st_size, int(st.st_mtime)]
+        except OSError:
+            continue
+        hit = cache.get(p)
+        if hit and hit.get("sig") == sig:
+            parsed.append(hit["res"])
+            continue
+        if new and time.monotonic() - t0 > budget:
+            left += 1
+            continue
+        res = parse_pdf(p, os.path.basename(p))
+        cache[p] = {"sig": sig, "res": res}
+        parsed.append(res)
+        new += 1
+    if new:
+        try:
+            with open(_cache_path(), "w", encoding="utf-8") as fh:
+                json.dump(cache, fh, ensure_ascii=False)
+        except OSError:
+            pass
+    return parsed, left
+
 DIR_SETTING = "laser.heat_pdf_dir"
 FILE_RE = re.compile(r"^(\d{5})-(\d+(?:\.\d+)?)-(\d+(?:[.,]\d+)?)-(\d[.,]\d{4}|[A-Za-z]{1,3}\d{3}[A-Za-z0-9]*)")
 

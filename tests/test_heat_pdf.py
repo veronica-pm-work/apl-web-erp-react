@@ -424,3 +424,27 @@ def test_tube_bad_tesseract_path_is_not_a_crash(monkeypatch):
         raise AssertionError("ожидали OcrMissing")
     except heat_tube.OcrMissing as exc:
         assert "Tesseract" in str(exc)
+
+
+def test_folder_scan_reads_all_files_in_portions_with_cache(app, tmp_path, monkeypatch):
+    """Папка с тысячами PDF: читаются все (не только 100), за раз — по времени; прочитанные запоминаются."""
+    from app import heat_pdf
+
+    p = make_project()
+    add_user("master", ROLE_BLANK)
+    c = login(app, "master")
+    for i in range(3):
+        (tmp_path / f"25097-05-10-1,4462-{i}.pdf").write_bytes(make_pdf(["25097-05-10-1,4462_3VKV", "25097-05-P168 500,00 x 300,00 1"]))
+    c.post("/laser/heat-dir", data={"path": str(tmp_path), "project_id": p.id})
+    calls = []
+    real = heat_pdf.parse_pdf
+    monkeypatch.setattr(heat_pdf, "parse_pdf", lambda path, name: (calls.append(name), real(path, name))[1])
+    monkeypatch.setattr(heat_pdf, "SCAN_BUDGET", 0)  # за одно нажатие — один новый файл
+    h1 = c.post(f"/laser/project/{p.id}/heat-scan").data.decode()
+    assert len(calls) == 1 and "Прочитано 1 из 3" in h1
+    h2 = c.post(f"/laser/project/{p.id}/heat-scan").data.decode()
+    assert len(calls) == 2 and "Прочитано 2 из 3" in h2  # первый файл — из кэша
+    h3 = c.post(f"/laser/project/{p.id}/heat-scan").data.decode()
+    assert len(calls) == 3 and "Прочитано" not in h3
+    c.post(f"/laser/project/{p.id}/heat-scan")
+    assert len(calls) == 3  # всё в кэше
