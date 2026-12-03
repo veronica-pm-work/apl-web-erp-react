@@ -83,8 +83,28 @@ def test_heats_certs_table_and_xlsx(app):
     r = t.get(f"/projects/{p.id}/heats-certs.xlsx")  # плавки внесены не у всех — выгрузка всё равно есть
     assert r.status_code == 200
     rows = [[c.value for c in row] for row in load_workbook(io.BytesIO(r.data)).active.iter_rows()]
-    assert rows[0][6:] == ["Номер плавки", "Сертификат 3.1"]
-    assert any(x[6] == "H-1" and x[7] == "cert H-1.pdf" for x in rows)
-    assert any(x[6] in (None, "") and x[7] in (None, "") for x in rows[1:])  # позиция без плавки
+    assert rows[0][6:] == ["Номер плавки", "№ сертификата", "Сертификат 3.1 (файл)"]
+    assert any(x[6] == "H-1" and x[8] == "cert H-1.pdf" for x in rows)
+    assert any(x[6] in (None, "") and x[8] in (None, "") for x in rows[1:])  # позиция без плавки
     add_user("master", ROLE_BLANK)
     assert login(app, "master").get(f"/projects/{p.id}/heats-certs.xlsx").status_code in (403, 302)
+
+
+def test_cert_number_read_from_pdf_text(app):
+    """03.12.2026: колонка «№ сертификата» — номер из текста PDF («Certificate No.», «Zeugnis Nr.»)."""
+    import os
+    from app.heat_insp import _cert_dir, cert_number
+    from app.models import HeatCert
+    from tests.test_dec02 import make_pdf
+
+    p = make_project()
+    db.session.add(OpRecord(op=op_of("111", "ЛР"), heat_no="H-1"))
+    db.session.commit()
+    with open(os.path.join(_cert_dir(p.id), "c1.pdf"), "wb") as f:
+        f.write(make_pdf(["INSPECTION CERTIFICATE EN 10204 3.1", "Certificate No. 25-C-04711", "Heat H-1"]))
+    c = HeatCert(project_id=p.id, heat_no="H-1", original_name="c.pdf", stored_name="c1.pdf")
+    db.session.add(c)
+    db.session.commit()
+    assert cert_number(c) == "25-C-04711"
+    page = login(app, "tech").get(f"/projects/{p.id}").data.decode()
+    assert "<b>25-C-04711</b>" in page

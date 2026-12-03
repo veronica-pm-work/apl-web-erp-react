@@ -133,9 +133,10 @@
       <label class="btn sec bsm" title="Сертификаты материала (PDF, можно несколько): плавка ищется в имени файла и в тексте PDF; сначала предпросмотр">⇪ Сертификаты из PDF
         <input type="file" name="file" accept=".pdf" multiple hidden onchange="this.form.submit()"></label></form>{% endif %}</h3>
   <div class="tw"><table class="lz sheet">
-    <thead><tr><th>Изделие</th><th>№ комп.</th><th>Позиция</th><th>Материал</th><th>Работа</th><th>Плавка</th><th>Сертификат 3.1</th></tr></thead>
+    <thead><tr><th>Изделие</th><th>№ комп.</th><th>Позиция</th><th>Материал</th><th>Работа</th><th>Плавка</th><th>№ сертификата</th><th>Сертификат 3.1 (файл)</th></tr></thead>
     <tbody>{% for r in heat_list %}<tr><td class="mu">{{ r.product }}</td><td>{{ r.nr }}</td><td><b>{{ r.code }}</b></td>
       <td class="mu sm">{{ r.material }}</td><td class="mu sm">{{ r.work }}</td><td>{% if r.heat %}<b>{{ r.heat }}</b>{% else %}<span class="chip s-p">нет</span>{% endif %}</td>
+      <td class="sm">{% if r.cert_nos %}<b>{{ r.cert_nos|join(', ') }}</b>{% elif r.certs %}<span class="mu" title="В PDF номер не найден (скан или другая надпись)">—</span>{% endif %}</td>
       <td class="sm">{% for c in r.certs %}<a href="{{ url_for('heatinsp.cert_file', cert_id=c.id) }}" target="_blank">{{ c.original_name }}</a>{% if not loop.last %}<br>{% endif %}{% endfor %}
         {% if not r.certs and r.heat %}<span class="mu">нет сертификата</span>{% endif %}</td></tr>{% endfor %}</tbody>
   </table></div>

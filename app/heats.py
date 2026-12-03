@@ -43,6 +43,7 @@ def heat_rows(project) -> list:
     """Позиции с резкой заготовки: изделие, Nr, код, название, материал, работа, плавка и сертификаты 3.1 к ней
     (03.12.2026: видно на странице проекта и выгружается в Excel в любой момент). Плавка в ячейке может быть «A; B» —
     сертификаты берутся к каждой."""
+    from .heat_insp import cert_number
     from .models import HeatCert
 
     certs = {}
@@ -59,6 +60,7 @@ def heat_rows(project) -> list:
             rows.append({"product": pr.code, "nr": c.nr, "code": c.code, "name": c.name or "", "material": c.material or "",
                          "work": work or ", ".join(o.code_raw for o in c.ops_sorted if o.code in PRIMARY_CUT),
                          "heat": heat, "certs": found,
+                         "cert_nos": [n for n in dict.fromkeys(cert_number(c) for c in found) if n],
                          "cert_names": "; ".join(dict.fromkeys(x.original_name for x in found)),
                          "no_cert": [h for h in hs if h not in certs]})
     return rows

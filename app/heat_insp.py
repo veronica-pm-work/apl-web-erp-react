@@ -74,6 +74,34 @@ def _pdf_text(path: str) -> str:
         return ""
 
 
+_CERT_NO = [
+    re.compile(r"(?i)(?:inspection\s+)?certificate\s*(?:no\.?|nr\.?|number|n[°o])\s*[:.\-]?\s*([A-Z0-9][A-Z0-9/._\-]{3,})"),
+    re.compile(r"(?i)(?:zeugnis|abnahmepr[uü]fzeugnis|test\s+report|werkszeugnis|сертификат|свидетельство)\s*(?:nr\.?|no\.?|№|number)?\s*[:.\-]?\s*([A-Z0-9][A-Z0-9/._\-]{3,})"),
+    re.compile(r"(?i)\b(?:cert\.?|doc\.?)\s*(?:no\.?|nr\.?|№)\s*[:.\-]?\s*([A-Z0-9][A-Z0-9/._\-]{3,})"),
+]
+_cert_no_cache: dict = {}
+
+
+def cert_number(cert) -> str:
+    """Номер сертификата, напечатанный в PDF («Certificate No.», «Zeugnis Nr.» …); не найден — пустая строка.
+    Читается из текста PDF и запоминается на время работы программы; скан без текста номера не даёт."""
+    key = (cert.id, cert.stored_name)
+    if key in _cert_no_cache:
+        return _cert_no_cache[key]
+    val = ""
+    try:
+        text = _pdf_text(os.path.join(_cert_dir(cert.project_id), cert.stored_name))
+        for rx in _CERT_NO:
+            m = rx.search(text)
+            if m:
+                val = m.group(1).rstrip(".,;:")
+                break
+    except Exception:  # noqa: BLE001 — нет файла / битый PDF: просто без номера
+        val = ""
+    _cert_no_cache[key] = val
+    return val
+
+
 def match_heats(heats, name: str, text: str) -> list:
     """[(плавка, где найдена)] — плавки части проекта, найденные в имени файла или тексте PDF (целое слово)."""
     out = []
