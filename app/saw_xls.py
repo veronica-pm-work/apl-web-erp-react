@@ -65,6 +65,7 @@ def plan(rows: list) -> dict:
     from .extensions import db
     from .models import Component, ComponentOperation, Product, Project
     from .production import parse_material
+    from .profiles import is_stud_bolt
 
     projects = {p.number.split()[0]: p for p in Project.query.all() if p.number}
     out, done = [], set()
@@ -88,6 +89,9 @@ def plan(rows: list) -> dict:
             ops = (ComponentOperation.query.join(Component).join(Product)
                    .filter(Product.project_id == p.id, ComponentOperation.code == "П").all())
             ops = [o for o in ops if (str(o.component.nr).strip().lstrip("0") or "0") == (nr.lstrip("0") or "0")]
+            if ops and all(is_stud_bolt(o.component) for o in ops):
+                out.append({**row, "code": ops[0].component.code, "why": "шпилька: плавка не вносится"})
+                continue
             if not ops:
                 has = (Component.query.join(Product).filter(Product.project_id == p.id).all())
                 exists = any((str(c.nr).strip().lstrip("0") or "0") == (nr.lstrip("0") or "0") for c in has)

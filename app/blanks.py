@@ -31,6 +31,7 @@ from .menu import can, module_required
 from .models import (STATION_LIST, Component, ComponentOperation, OpRecord, Product, Project, ProjectLaunch,
                      StationArchive)
 from .production import REQUIREMENTS, parse_blank, parse_material
+from .profiles import is_stud_bolt
 from .timeutil import now_utc
 
 bp = Blueprint("blk", __name__)
@@ -269,7 +270,7 @@ def station_rows(st, project) -> list:
             "route": [(o.code_raw, o.state, o.id == op.id) for o in comp.ops_sorted],
             "heat": (primary_heat(comp)[0] if st.get("heat_auto") else (op.record.heat_no if op.record else "")),
             "heat_src": primary_heat(comp)[1] if st.get("heat_auto") else "",
-            "done_qty": op.qty_fact or 0, "state": op.state,
+            "no_heat": is_stud_bolt(comp), "done_qty": op.qty_fact or 0, "state": op.state,
             "comment": op.record.comment if op.record is not None else "",
             "waits": (prev.code_raw + (" — контроль" if prev.state == "d" else "")) if prev is not None
             and not prev_ready(prev) and op.state != "d" else "",
@@ -627,6 +628,9 @@ def station_heat(sid, op_id):
     _, op = _op_for(sid, op_id)
     if STATIONS.get(sid, {}).get("heat_auto") or not can_edit(sid, "heat"):
         abort(403)
+    if is_stud_bolt(op.component):
+        flash(f"{op.component.code}: у шпилек номер плавки не вносится.", "warning")
+        return _back(sid, op)
     rec = op.record or OpRecord(op=op)
     rec.heat_no, rec.updated_by = request.form.get("heat", "").strip()[:60], current_user
     db.session.add(rec)

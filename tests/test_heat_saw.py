@@ -266,3 +266,14 @@ def test_saw_files_chosen_by_user_photo_and_pdf(app, tmp_path):
     assert r.status_code == 302 and f"project={p.id}" in r.headers["Location"]
     assert op_of("193").record.heat_no == "E221488"
     assert c.post(f"/blanks/saw/project/{p.id}/heat-files", data={}).status_code == 302
+
+
+def test_stud_bolt_no_heat():
+    """Шпилька Stud bolt: плавка не требуется, поле на пиле неактивно, в «нет плавки» не считается."""
+    from types import SimpleNamespace as NS
+
+    from app.profiles import is_stud_bolt
+
+    assert is_stud_bolt(NS(name="Stud bolt", material="Stud bolt M12 A2 DIN975 (DIN976)"))
+    assert is_stud_bolt(NS(name="Stad bolt", material="Stud bolt M12 A2 DIN975 (DIN976)"))
+    assert not is_stud_bolt(NS(name="Shaft", material="Round bar EN1.4301 (AISI 304) d20h9 EN10088-3"))

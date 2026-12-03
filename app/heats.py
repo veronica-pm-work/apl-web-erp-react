@@ -8,6 +8,7 @@
 * ВКО (входной контроль материала: сертификаты, плавки) показывается рядом — сколько работ ВКО выполнено.
 """
 from .blanks import PRIMARY_CUT, primary_heat
+from .profiles import is_stud_bolt
 
 NO_HEAT = {"ПК", "ПЗ", "СБО"}  # покупные, поставка заказчика, сборки — плавка не нужна
 KIND = "heats_done"
@@ -15,7 +16,7 @@ KIND = "heats_done"
 
 def needs_heat(comp) -> bool:
     codes = {o.code for o in comp.ops}
-    return bool(codes & set(PRIMARY_CUT)) and not codes & NO_HEAT
+    return bool(codes & set(PRIMARY_CUT)) and not codes & NO_HEAT and not is_stud_bolt(comp)
 
 
 def heat_status(project) -> dict:

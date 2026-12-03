@@ -172,7 +172,8 @@
         {% else %}<td>{{ r[key] if r[key] is not none else '' }}</td>{% endif %}
       {% endfor %}
       {% if show_heat %}<td class="nowrap">
-        {% if edit_heat %}
+        {% if r.no_heat %}<span class="mu" title="Шпилька (DIN 975 / 976): плавки нет, маркируется класс и марка; сертификат 3.1 — только по заказу">не требуется</span>
+        {% elif edit_heat %}
         <form method="post" action="{{ url_for('blk.station_heat', sid=sid, op_id=op.id) }}" class="inl">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="f" value="{{ f if f != 'all' else '' }}">
           <input type="text" class="ht" name="heat" value="{{ r.heat }}" maxlength="60" placeholder="№ плавки"

@@ -133,3 +133,9 @@ def station_materials(sid: str, project, codes=("ТЛ", "П")):
         it["route_note"] = ("по маршруту " + ", ".join(foreign)) if foreign else ""
     out.sort(key=lambda x: (KIND_ORDER.index(x["kind"]), x["d"] or 0, x["profile"], x["grade"]))
     return out
+
+def is_stud_bolt(comp) -> bool:
+    """Шпилька «Stud bolt» (резьбовой пруток DIN 975 / 976 из A2 / A4): плавки у неё нет — маркируется класс и марка, сертификат 3.1
+    только по заказу (решение владельца 03.12.2026). Поле плавки на пиле неактивно, в «нет плавки» не считается."""
+    text = f"{getattr(comp, 'name', '') or ''} {getattr(comp, 'material', '') or ''}".lower()
+    return bool(re.search(r"stud\s*bolt|stad\s*bolt|шпильк", text))
