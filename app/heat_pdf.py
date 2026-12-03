@@ -26,6 +26,7 @@ NAME_RE = re.compile(r"(?<![A-Za-z0-9])(?:(\d{5})-(\d{2})-)?P(\d+(?:-\d+)*)(?![A
 DIMS_X_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:mm|мм)?\s*[xх×X*]\s*(\d+(?:[.,]\d+)?)")
 DEC_RE = re.compile(r"^\s*(\d+[.,]\d+)\s*(?:mm|мм)?\s*$")
 TOL = 2.0
+TOL_NEAR = 10.0  # дорожка 3: размеры шире допуска, но не больше этого — предлагается человеку
 
 
 def _f(s) -> float:
@@ -286,9 +287,17 @@ def _blank_dims(comp):
     return None
 
 
-def _dims_ok(x, y) -> bool:
+def _dims_ok(x, y, tol: float = None) -> bool:
+    tol = TOL if tol is None else tol
     a, b = sorted(x), sorted(y)
-    return abs(a[0] - b[0]) <= TOL and abs(a[1] - b[1]) <= TOL
+    return abs(a[0] - b[0]) <= tol and abs(a[1] - b[1]) <= tol
+
+
+TRACK_NAMES = {2: "материал чуть не тот", 3: "размеры чуть шире допуска", 4: "Nr не найден, деталь одна подходящая"}
+
+
+def row_key(r) -> str:
+    return f"{r['op_id']}|{r['heat']}"
 
 
 def missing_positions(project, rows) -> list:
@@ -310,7 +319,10 @@ def missing_positions(project, rows) -> list:
         comp = op.component
         _, grade, thick = parse_material(comp.material)
         bad = bad_by_op.get(op.id)
-        if bad:
+        sug = next((r for r in (bad or []) if r.get("suggest")), None)
+        if sug:
+            why = f"есть предложение (дорожка {sug['track']}: {TRACK_NAMES[sug['track']]}) — подтвердите в предпросмотре"
+        elif bad:
             why = "не совпало: " + "; ".join(dict.fromkeys(r["why"] for r in bad if r.get("why")))
         else:
             why = "в загруженных PDF этой детали нет"
@@ -323,6 +335,49 @@ def missing_positions(project, rows) -> list:
         return (int(d) if d else 10 ** 9, it["nr"])
     return [{"thick": k[0] if k[0] >= 0 else None, "grade": k[1], "positions": sorted(v, key=_nr)}
             for k, v in sorted(groups.items(), key=lambda kv: (-kv[0][0], kv[0][1]))]
+
+
+def _suggest_by_properties(project, rows, parsed) -> None:
+    """Дорожка 4: PDF-деталь с Nr, которого нет среди ЛР-позиций, — ищем позицию без плавки с тем же материалом, толщиной
+    и размерами. Предлагаем, только если подходит РОВНО одна позиция и эту позицию не претендует взять другая деталь."""
+    from .production import _laser_ops, parse_material
+
+    taken = {r["op_id"] for r in rows if r.get("op_id") and (r["ok"] or r.get("suggest"))}
+    free = []
+    for op in _laser_ops(project.id):
+        cur = (op.record.heat_no if op.record else "") or ""
+        if cur.strip() or op.id in taken:
+            continue
+        _, grade, thick = parse_material(op.component.material)
+        free.append((op, grade, thick, _blank_dims(op.component)))
+    if not free:
+        return
+    pdf_by_name = {p["name"]: p for p in parsed if not p.get("error")}
+    claims = []  # (row, op)
+    for r in rows:
+        if r.get("op_id") or not str(r.get("why", "")).startswith("нет позиции"):
+            continue
+        pdf = pdf_by_name.get(r["file"])
+        part = next((p for p in (pdf or {}).get("parts", []) if p["raw"] == r["raw"]), None)
+        if not part or part.get("dims") is None:
+            continue
+        cands = [op for op, grade, thick, bd in free
+                 if same_grade(grade, pdf["grade"]) and thick is not None and abs(thick - pdf["thick"]) <= 0.01
+                 and bd is not None and _dims_ok(bd, part["dims"])]
+        if len(cands) == 1:
+            claims.append((r, cands[0]))
+    count = {}
+    for _, op in claims:
+        count[op.id] = count.get(op.id, 0) + 1
+    for r, op in claims:
+        if count[op.id] != 1:
+            continue
+        cur = (op.record.heat_no if op.record else "") or ""
+        have = [h.strip() for h in cur.split(";") if h.strip()]
+        r.update({"op_id": op.id, "code": op.component.code, "current": cur, "track": 4, "suggest": True,
+                  "action": "уже есть" if r["heat"] in have else ("добавить" if have else "записать"),
+                  "found_nr": str(op.component.nr).strip(),
+                  "why": r["why"] + f" → по материалу, толщине и размерам подходит Nr ком. {str(op.component.nr).strip()}"})
 
 
 def plan(project, parsed: list, quiet_foreign: bool = False) -> dict:
@@ -380,26 +435,41 @@ def plan(project, parsed: list, quiet_foreign: bool = False) -> dict:
                     cur = op.record.heat_no if op.record else ""
                     have = [h.strip() for h in (cur or "").split(";") if h.strip()]
                     action = ""
+                    track = 0
+                    if why:  # дорожки 2 и 3: ровно одно расхождение — предлагаем, решает человек
+                        g_ok = same_grade(grade, pdf["grade"])
+                        t_ok = thick is not None and abs(thick - pdf["thick"]) <= 0.01
+                        has_d = bd is not None and part["dims"] is not None
+                        d_ok = has_d and _dims_ok(bd, part["dims"])
+                        d_near = has_d and _dims_ok(bd, part["dims"], TOL_NEAR)
+                        if t_ok and d_ok and not g_ok:
+                            track = 2
+                        elif g_ok and t_ok and has_d and not d_ok and d_near:
+                            track = 3
+                        if track:
+                            action = "уже есть" if heat in have else ("добавить" if have else "записать")
                     if not why:
                         if (op.id, heat) in done:  # тот же лист в двух PDF (раскрой и PriceReport «-1»)
                             continue
                         done.add((op.id, heat))
                         action = "уже есть" if heat in have else ("добавить" if have else "записать")
                     rows.append({**base, "op_id": op.id, "code": comp.code, "current": cur, "ok": not why,
-                                 "why": "; ".join(why), "action": action})
+                                 "why": "; ".join(why), "action": action, "track": track, "suggest": bool(track)})
+    _suggest_by_properties(project, rows, parsed)
     miss = missing_positions(project, rows)
     return {"rows": rows, "skipped_files": skipped, "missing": miss,
             "missing_n": sum(len(g["positions"]) for g in miss)}
 
 
-def apply(rows, user) -> int:
-    """Записать плавки строк с ok (одна плавка на ячейку один раз; другая — через «; »). → сколько ячеек изменено."""
+def apply(rows, user, confirmed=()) -> int:
+    """Записать плавки строк с ok и предложений, которые человек подтвердил (confirmed — ключи row_key). Одна плавка на ячейку
+    один раз; другая — через «; ». → сколько ячеек изменено."""
     from .extensions import db
     from .models import ComponentOperation, OpRecord
 
     n = 0
     for r in rows:
-        if not r.get("ok") or not r.get("op_id"):
+        if not r.get("op_id") or not (r.get("ok") or (r.get("suggest") and row_key(r) in set(confirmed))):
             continue
         op = db.session.get(ComponentOperation, r["op_id"])
         if op is None:

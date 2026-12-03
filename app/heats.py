@@ -39,6 +39,31 @@ def heat_status(project) -> dict:
             "vko": tuple(vko)}
 
 
+def heat_rows(project) -> list:
+    """Позиции с резкой заготовки: изделие, Nr, код, название, материал, работа, плавка и сертификаты 3.1 к ней
+    (03.12.2026: видно на странице проекта и выгружается в Excel в любой момент). Плавка в ячейке может быть «A; B» —
+    сертификаты берутся к каждой."""
+    from .models import HeatCert
+
+    certs = {}
+    for c in HeatCert.query.filter_by(project_id=project.id).all():
+        certs.setdefault(c.heat_no.strip(), []).append(c)
+    rows = []
+    for pr in project.products:
+        for c in pr.components_sorted:
+            if not needs_heat(c):
+                continue
+            heat, work = primary_heat(c)
+            hs = [h.strip() for h in heat.split(";") if h.strip()]
+            found = [x for h in hs for x in certs.get(h, [])]
+            rows.append({"product": pr.code, "nr": c.nr, "code": c.code, "name": c.name or "", "material": c.material or "",
+                         "work": work or ", ".join(o.code_raw for o in c.ops_sorted if o.code in PRIMARY_CUT),
+                         "heat": heat, "certs": found,
+                         "cert_names": "; ".join(dict.fromkeys(x.original_name for x in found)),
+                         "no_cert": [h for h in hs if h not in certs]})
+    return rows
+
+
 def _recipients(project) -> str:
     """Личные e-mail технологов изделия и руководителей проекта; у кого нет личного — адрес отдела из «Почты
     уведомлений» (NOTIFY_TECH / NOTIFY_PM)."""

@@ -9,7 +9,7 @@
 <form method="post" enctype="multipart/form-data" class="dropzone">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label for="file"><b>📄 Выберите файл проекта</b>
-    <span class="mu">Excel «Маршрут по компонентам» / «Маршрут по операциям» / «Контроль производства» или PDF «Traceability List», до 10 МБ.
+    <span class="mu">Excel «Маршрут по компонентам» / «Маршрут по операциям» / «Контроль производства» или PDF «Traceability List», до 200 МБ.
       Сначала будет предпросмотр.</span></label>
   <input type="file" id="file" name="file" accept=".xlsx,.pdf" required onchange="this.form.submit()">
 </form>

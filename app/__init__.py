@@ -108,7 +108,8 @@ def create_app(overrides: dict | None = None) -> Flask:
     app.jinja_env.globals.update(field_mode=field_mode, can_edit=can_edit, can_view=can_view, field_display=display)
 
     for code, text in ((403, "Недостаточно прав для этого действия."), (404, "Страница не найдена."),
-                       (413, "Файл слишком большой (максимум 10 МБ).")):
+                       (413, f"Файлы слишком большие за один раз (максимум {app.config['MAX_CONTENT_LENGTH'] // (1024 * 1024)} МБ) "
+                             "— загрузите по частям.")):
         app.register_error_handler(
             code, lambda e, code=code, text=text: (render_template("error.html", code=code, text=text), code)
         )

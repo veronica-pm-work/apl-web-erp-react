@@ -668,7 +668,8 @@ def laser_heat_pdf(project_id):
         json.dump(parsed, fh, ensure_ascii=False)
     result = plan(project, parsed)
     return render_template("laser_heat_pdf.html", project=project, token=token, **result,
-                           n_ok=sum(1 for r in result["rows"] if r["ok"] and r["action"] != "уже есть"))
+                           n_ok=sum(1 for r in result["rows"] if r["ok"] and r["action"] != "уже есть"),
+                           n_sug=sum(1 for r in result["rows"] if r.get("suggest") and r["action"] != "уже есть"))
 
 
 @bp.post("/laser/heat-dir")
@@ -724,7 +725,8 @@ def laser_heat_scan(project_id):
     result["skipped_files"] = not_sheet + result["skipped_files"]
     return render_template("laser_heat_pdf.html", project=project, token=token, **result, source=root,
                            n_files=len(paths),
-                           n_ok=sum(1 for r in result["rows"] if r["ok"] and r["action"] != "уже есть"))
+                           n_ok=sum(1 for r in result["rows"] if r["ok"] and r["action"] != "уже есть"),
+                           n_sug=sum(1 for r in result["rows"] if r.get("suggest") and r["action"] != "уже есть"))
 
 
 @bp.post("/laser/project/<int:project_id>/heat-pdf/<token>")
@@ -751,9 +753,9 @@ def laser_heat_pdf_apply(project_id, token):
         flash("Предпросмотр устарел — загрузите PDF ещё раз.", "warning")
         return redirect(url_for("prod.laser", project=project.id))
     result = plan(project, parsed)
-    n = apply(result["rows"], current_user._get_current_object())
+    n = apply(result["rows"], current_user._get_current_object(), confirmed=request.form.getlist("confirm"))
     shutil.rmtree(folder, ignore_errors=True)
-    bad = sum(1 for r in result["rows"] if not r["ok"])
+    bad = sum(1 for r in result["rows"] if not r["ok"]) - len(request.form.getlist("confirm"))
     flash(f"{project.number}: плавки из PDF записаны в {n} поз." + (f" Не записано (не совпало): {bad}." if bad else ""),
           "success" if n else "warning")
     left = missing_positions(project, [])

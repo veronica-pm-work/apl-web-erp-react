@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from . import notifications
 from .auth import _is_safe_next, roles_required
 from .excel_import import ExcelFormatError
-from .heats import heat_status
+from .heats import heat_rows, heat_status
 from .pdf_import import parse_traceability_pdf
 from .production_import import parse_production
 from .production_store import (compare, discard_pending, find_product, remove_project_files, save_pending,
@@ -940,7 +940,34 @@ def project(project_id):
         designers=designers() if role in (ROLE_TECH, ROLE_TECHHEAD) else [],  # главный технолог — в своих проектах
         release_blockers=len(release_blockers(p)),
         heats=heat_status(p), can_heats=_can_heats(p),
+        heat_list=heat_rows(p) if _can_heats(p) else [],
     )
+
+
+@bp.get("/projects/<int:project_id>/heats-certs.xlsx")
+@login_required
+def heats_certs_xlsx(project_id):
+    """Плавки и сертификаты части проекта в Excel — в любой момент (даже если плавки внесены не у всех)."""
+    from openpyxl import Workbook
+
+    p = db.get_or_404(Project, project_id)
+    if not any(can(current_user, m) for m in CARD_MODULES) or not _can_heats(p):
+        abort(403)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Плавки и сертификаты"
+    ws.append(["Изделие", "Nr ком.", "Позиция", "Наименование", "Материал", "Работа", "Номер плавки", "Сертификат 3.1"])
+    for r in heat_rows(p):
+        ws.append([r["product"], r["nr"], r["code"], r["name"], r["material"], r["work"], r["heat"],
+                   r["cert_names"] or ("нет сертификата" if r["heat"] else "")])
+    for col, w in zip("ABCDEFGH", (14, 9, 18, 18, 38, 12, 20, 46)):
+        ws.column_dimensions[col].width = w
+    ws.freeze_panes = "A2"
+    buf = io.BytesIO()
+    wb.save(buf)
+    return send_file(io.BytesIO(buf.getvalue()), as_attachment=True,
+                     download_name=f"{p.number.replace('/', '.')} Плавки и сертификаты.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 def _can_heats(project) -> bool:
@@ -953,17 +980,13 @@ def _can_heats(project) -> bool:
 @bp.get("/projects/<int:project_id>/route-heats")
 @login_required
 def route_heats(project_id):
-    """«Выгрузить маршрутку с плавками» — только когда номера плавок заполнены у всех позиций с резкой заготовки."""
+    """«Выгрузить маршрутку с плавками» — в любой момент (с 03.12.2026; раньше — только когда плавки заполнены у всех)."""
     from .archive_xlsx import build_route_heats
 
     p = db.get_or_404(Project, project_id)
     if not any(can(current_user, m) for m in CARD_MODULES) or not _can_heats(p):
         abort(403)
-    st = heat_status(p)
-    if not st["complete"]:
-        flash(f"{p.number}: плавки заполнены не у всех позиций ({st['filled']} из {st['total']}) — выгрузка будет "
-              "доступна, когда заполнят все.", "warning")
-        return redirect(url_for("main.project", project_id=p.id))
+    # 03.12.2026 (владелец): выгрузка доступна всегда; где плавка ещё не внесена — колонка пустая
     return send_file(io.BytesIO(build_route_heats(p)), as_attachment=True,
                      download_name=f"{p.number.replace('/', '.')} Маршрутка с плавками.xlsx",
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")

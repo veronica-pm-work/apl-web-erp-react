@@ -12,10 +12,11 @@
   <span class="mu">проверьте и нажмите «Записать» — без этого ничего не меняется</span></div>
 {% if source %}<p class="mu sm">Папка: <b>{{ source }}</b> · PDF этой части проекта с листами из ведомости: {{ n_files }}</p>{% endif %}
 
-{% set good = rows|selectattr('ok')|list %}{% set bad = rows|rejectattr('ok')|list %}
+{% set good = rows|selectattr('ok')|list %}{% set sugg = rows|selectattr('suggest')|list %}{% set bad = rows|rejectattr('ok')|rejectattr('suggest')|list %}
 <div class="stat-pills">
   <span class="sp-i"><b>{{ n_ok }}</b> будет записано</span>
   <span class="sp-i"><b>{{ good|length - n_ok }}</b> уже есть</span>
+  {% if sugg %}<span class="sp-i"><b>{{ sugg|length }}</b> предложено проверить</span>{% endif %}
   <span class="sp-i"><b>{{ bad|length }}</b> не совпало</span>
   <span class="sp-i"><b>{{ skipped_files|length }}</b> PDF пропущено</span>
   {% if missing_n %}<span class="sp-i"><b>{{ missing_n }}</b> поз. без плавки</span>{% endif %}
@@ -34,6 +35,30 @@
   </table></div>
   {% endfor %}
 </section>
+{% endif %}
+
+{% if sugg %}
+<form method="post" action="{{ url_for('blk.tube_heat_pdf_apply', project_id=project.id, token=token) if tube else url_for('prod.laser_heat_pdf_apply', project_id=project.id, token=token) }}" id="hp-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<section class="ocard st-act"><div class="ocard-top"><div class="ocard-name"><b>Проверьте: программа нашла похожее, но не уверена ({{ sugg|length }})</b></div></div>
+  <p class="sm">Поставьте галочку «да» там, где согласны, — эти плавки запишутся вместе с остальными. Без галочки строка останется в списке «проверить плавки».</p>
+  <div class="tw"><table class="lz sheet">
+    <thead><tr><th>Да</th><th>PDF</th><th>Деталь в PDF</th><th>Позиция (Nr ком.)</th><th>Плавка</th><th>Дорожка</th><th>Что не совпало</th></tr></thead>
+    <tbody>{% for r in sugg %}<tr>
+      <td>{% if r.action == 'уже есть' %}<span class="chip">уже есть</span>{% else %}<input type="checkbox" name="confirm" value="{{ r.op_id }}|{{ r.heat }}">{% endif %}</td>
+      <td class="sm">{{ r.file }}</td><td>{{ r.raw }}</td><td><b>{{ r.found_nr or r.nr }}</b> {{ r.code }}</td><td><b>{{ r.heat }}</b></td>
+      <td class="sm">{{ r.track }} — {{ {2:'материал/размер чуть не тот',3:'размеры чуть шире допуска',4:'Nr не найден, деталь одна подходящая'}[r.track] }}</td>
+      <td class="sm">{{ r.why }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+</form>
+{% endif %}
+
+{% if read %}
+<section class="ocard"><div class="ocard-top"><div class="ocard-name"><b>Что программа прочитала в PDF</b></div></div>
+  <div class="tw"><table class="lz sheet"><thead><tr><th>PDF</th><th>Название раскроя</th><th>Материал и размер</th><th>Плавка</th><th>Детали</th></tr></thead>
+    <tbody>{% for x in read %}<tr><td class="sm">{{ x.name }}</td><td class="sm">{{ x.title }}</td><td>{{ x.desc }}</td><td><b>{{ x.heats }}</b></td><td class="sm">{{ x.parts }}</td></tr>{% endfor %}</tbody>
+  </table></div></section>
 {% endif %}
 
 {% if skipped_files %}
@@ -65,9 +90,10 @@
 {% if not rows and not skipped_files %}<div class="tw"><div class="empty">В PDF ничего не найдено.</div></div>{% endif %}
 
 <p>
-  {% if n_ok %}<form method="post" action="{{ url_for('blk.tube_heat_pdf_apply', project_id=project.id, token=token) if tube else url_for('prod.laser_heat_pdf_apply', project_id=project.id, token=token) }}" class="inl">
+  {% if sugg %}<button class="btn" form="hp-form">Записать плавки ({{ n_ok }})</button>{% if sugg %} <span class="mu sm">+ отмеченные «да»</span>{% endif %}
+  {% elif n_ok %}<form method="post" action="{{ url_for('blk.tube_heat_pdf_apply', project_id=project.id, token=token) if tube else url_for('prod.laser_heat_pdf_apply', project_id=project.id, token=token) }}" class="inl">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button class="btn">Записать плавки ({{ n_ok }})</button></form>{% endif %}
-  <a class="btn sec" href="{{ url_for('blk.station_page', sid='tube', project=project.id) if tube else url_for('prod.laser', project=project.id) }}">{{ 'Отмена' if n_ok else 'Назад к ведомости' }}</a>
+  <a class="btn sec" href="{{ url_for('blk.station_page', sid='tube', project=project.id) if tube else url_for('prod.laser', project=project.id) }}">{{ 'Отмена' if (n_ok or sugg) else 'Назад к ведомости' }}</a>
 </p>
 {% endblock %}

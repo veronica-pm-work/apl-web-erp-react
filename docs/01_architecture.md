@@ -21,7 +21,7 @@
 | Компонент | Файл | Назначение |
 |---|---|---|
 | Фабрика приложения | `app/__init__.py` | Конфигурация, расширения, регистрация 15 blueprints (`auth`, `main`, `admin`, `prod`, `otk`, `blk`, `ndt`, `ext`, `mat`, `plan`, `load`, `ship`, `an`, `charts`, `ws`); фильтры Jinja (`dt`, `qty`); обработчики 403/404/413; `db.create_all()`; начальные данные (однократные `seed_*`, в т. ч. права руководителя проекта на «Диаграммы», «Рабочее пространство», «Риски», «Заказчики»); CLI `import-operations`, `import-goods`, `send-reminders`, `backup`; напоминания и автоматические риски — раз в час из обычных запросов; лог `instance/app.log` (ротация 1 МБ × 5) |
-| Конфигурация | `app/config.py` | Чтение `.env`: `SECRET_KEY`, `DATABASE_URL`, `BASE_URL`, SMTP, адресаты, cookie; лимит загрузки 10 МБ |
+| Конфигурация | `app/config.py` | Чтение `.env`: `SECRET_KEY`, `DATABASE_URL`, `BASE_URL`, SMTP, адресаты, cookie; лимит загрузки 200 МБ (`MAX_UPLOAD_MB`) |
 | Расширения | `app/extensions.py` | `db` (SQLAlchemy), `login_manager`, `csrf` |
 | Модели | `app/models.py` | 67 таблиц, константы ролей, статусов, видов писем, статусов задач и рисков |
 | Аутентификация | `app/auth.py` | `/login`, `/logout`, `load_user`, `roles_required`, `_is_safe_next` |

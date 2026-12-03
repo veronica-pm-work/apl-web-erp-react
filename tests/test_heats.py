@@ -35,8 +35,8 @@ def test_heats_status_export_and_one_mail(app, sent):
     t = login(app, "tech")
     page = t.get(f"/projects/{p.id}").data.decode()
     assert "Плавки: 0 из 3 заполнено" in page and "703793619 поз.2" in page and "ASM-1" not in page.split("heatsb")[1][:4000]
-    assert "disabled" in page.split("heatsb")[1].split("</summary>")[0]
-    assert t.get(f"/projects/{p.id}/route-heats").status_code == 302          # не всё заполнено — выгрузки нет
+    assert "disabled" not in page.split("heatsb")[1].split("</summary>")[0]   # 03.12.2026: выгрузка доступна всегда
+    assert t.get(f"/projects/{p.id}/route-heats").status_code == 200
 
     # две плавки внесены, третья — через ведомость трубного лазера (рабочий участка)
     for nr, code, heat in (("111", "ЛР", "H-1"), ("85", "П", "H-2")):
@@ -67,3 +67,24 @@ def test_heats_status_export_and_one_mail(app, sent):
     assert by_code["703793619 поз.2"] == "H-1" and by_code["703862983 поз.7"] == "H-3" and not by_code.get("ASM-1")
     # мастеру выгрузка не положена (нет Excel / не технолог / не РП)
     assert login(app, "master").get(f"/projects/{p.id}/route-heats").status_code in (403, 302)
+
+
+def test_heats_certs_table_and_xlsx(app):
+    """03.12.2026: на странице проекта — таблица «Плавки и сертификаты 3.1», Excel доступен в любой момент."""
+    from app.models import HeatCert
+
+    p = make_project()
+    db.session.add(OpRecord(op=op_of("111", "ЛР"), heat_no="H-1"))
+    db.session.add(HeatCert(project_id=p.id, heat_no="H-1", original_name="cert H-1.pdf", stored_name="x.pdf"))
+    db.session.commit()
+    t = login(app, "tech")
+    page = t.get(f"/projects/{p.id}").data.decode()
+    assert "Плавки и сертификаты 3.1" in page and "cert H-1.pdf" in page
+    r = t.get(f"/projects/{p.id}/heats-certs.xlsx")  # плавки внесены не у всех — выгрузка всё равно есть
+    assert r.status_code == 200
+    rows = [[c.value for c in row] for row in load_workbook(io.BytesIO(r.data)).active.iter_rows()]
+    assert rows[0][6:] == ["Номер плавки", "Сертификат 3.1"]
+    assert any(x[6] == "H-1" and x[7] == "cert H-1.pdf" for x in rows)
+    assert any(x[6] in (None, "") and x[7] in (None, "") for x in rows[1:])  # позиция без плавки
+    add_user("master", ROLE_BLANK)
+    assert login(app, "master").get(f"/projects/{p.id}/heats-certs.xlsx").status_code in (403, 302)

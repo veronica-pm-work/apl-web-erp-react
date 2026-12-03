@@ -19,8 +19,9 @@ class Config:
     BACKUP_KEEP = int(os.environ.get("BACKUP_KEEP", "14"))  # сколько автоматических копий базы хранить
     BASE_URL = os.environ.get("BASE_URL", "").rstrip("/")
 
-    # Загрузка файлов: только .xlsx, не более 10 МБ
-    MAX_CONTENT_LENGTH = 10 * 1024 * 1024
+    # Загрузка файлов: не более 200 МБ за раз (03.12.2026: пачка сертификатов / PDF раскроя не проходила в 10 МБ);
+    # можно изменить в .env: MAX_UPLOAD_MB=...
+    MAX_CONTENT_LENGTH = int(os.environ.get("MAX_UPLOAD_MB", "200")) * 1024 * 1024
 
     # Безопасность cookie сессии
     SESSION_COOKIE_HTTPONLY = True

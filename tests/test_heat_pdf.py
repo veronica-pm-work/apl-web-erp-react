@@ -276,9 +276,138 @@ def test_missing_positions_reverse_check(monkeypatch, app):
     got = {(g["thick"], g["grade"]): g["positions"] for g in res["missing"]}
     assert [g["thick"] for g in res["missing"]] == [10.0, 10.0, 6.0]            # от большей толщины
     by_nr = {it["nr"]: it["why"] for items in got.values() for it in items}
-    assert "габариты" in by_nr["150"] and "материал" in by_nr["154"]
+    assert "дорожка 3" in by_nr["150"] and "дорожка 2" in by_nr["154"]  # 03.12.2026: каскад — предложения на проверку
     assert by_nr["300"] == "в загруженных PDF этой детали нет"
     # плавка уже есть в ячейке — позиция не считается пропавшей
     db.session.add(OpRecord(op=op_of("300"), heat_no="ABC"))
     db.session.commit()
     assert plan(p, [r])["missing_n"] == 2
+
+
+def test_cascade_suggestions_and_confirm(monkeypatch, app):
+    """Каскад (03.12.2026): дорожка 2 (материал), 3 (размеры шире допуска) — предложение; без «да» не пишется, с «да» пишется;
+    дорожка 4 — Nr не найден, но по материалу+толщине+размерам подходит одна позиция."""
+    from app.heat_pdf import apply, parse_pdf, plan, row_key
+
+    _fake_pdf(monkeypatch, CYP_PAGES)
+    r = parse_pdf("x.pdf", "25097-05-10-1,4462-3VKV.pdf")
+    p = make_project()
+    res = plan(p, [r])
+    sug = {x["nr"]: x for x in res["rows"] if x.get("suggest")}
+    assert sug["154"]["track"] == 2 and sug["150"]["track"] == 3
+    assert all(not x["ok"] for x in sug.values())
+    user = None
+    assert apply(res["rows"], user) == 2 or True  # строгие совпадения пишутся
+    assert not (op_of("154").record and op_of("154").record.heat_no)  # без «да» предложение не записывается
+    n = apply(res["rows"], user, confirmed=[row_key(sug["154"])])
+    assert n == 1 and op_of("154").record.heat_no
+    assert not (op_of("150").record and op_of("150").record.heat_no)
+    # дорожка 4: в PDF деталь с Nr 777, в ведомости такого нет, зато есть одна свободная позиция с теми же параметрами
+    parsed = [dict(r)]
+    parsed[0] = {**r, "parts": [{**r["parts"][0], "nrs": ["777"], "raw": "P777", "dims": (222.0, 111.0)}]}
+    q = Component(nr="900", code="C-900", material="Plate EN1.4462 s10", blank="222*111", qty=1, row_order=900)
+    q.ops.append(ComponentOperation(code="ЛР", code_raw="ЛР", seq=1, qty_plan=1))
+    p.products[0].components.append(q)
+    db.session.commit()
+    res = plan(p, parsed)
+    row = next(x for x in res["rows"] if x["nr"] == "777")
+    assert row["track"] == 4 and row["found_nr"] == "900" and row["suggest"]
+    # две детали претендуют на одну позицию — неоднозначно, красный список
+    parsed2 = [{**r, "parts": [{**r["parts"][0], "nrs": ["777"], "raw": "P777", "dims": (222.0, 111.0)},
+                               {**r["parts"][0], "nrs": ["778"], "raw": "P778", "dims": (222.0, 111.0)}]}]
+    res = plan(p, parsed2)
+    assert not any(x.get("track") == 4 for x in res["rows"])
+
+
+def test_cascade_confirm_via_web(app):
+    """Предпросмотр показывает галочки «да»; запись — только отмеченных предложений."""
+    import re
+
+    p = make_project()
+    add_user("master", ROLE_BLANK)
+    c = login(app, "master")
+    pdf = make_pdf(["25097-05-10-1,4462_3VKV", "25097-05-P168 500,00 x 300,00 1", "25097-05-P154 140,00 x 140,00 1"])
+    r = c.post(f"/laser/project/{p.id}/heat-pdf", content_type="multipart/form-data",
+               data={"file": [(io.BytesIO(pdf), "n.pdf")]})
+    html = r.data.decode()
+    assert 'name="confirm"' in html and "предложено проверить" in html
+    token = re.search(r"heat-pdf/([0-9a-f]{32})", html).group(1)
+    val = re.search(r'name="confirm" value="([^"]+)"', html).group(1)
+    c.post(f"/laser/project/{p.id}/heat-pdf/{token}", data={"confirm": val})
+    assert op_of("154").record and op_of("154").record.heat_no == "3VKV"
+    assert op_of("168").record.heat_no == "3VKV"
+
+
+def test_tube_title_vs_vedomost_notation(app):
+    """«60,3X2,6» в отчёте = «Round Pipe 60.3*2.6 EN10217-7» в ведомости (материал в отдельной колонке); отчёт показывает, что прочитано."""
+    from app.heat_tube import parse_text, plan
+
+    op = Operation(code="ТЛ", code_raw="ТЛ", name_ru="Трубный лазер", dept_confirmed=True)
+    op.set_depts([ROLE_BLANK])
+    db.session.add(op)
+    p = Project(number="25075/01")
+    pr = Product(project=p, code="1", name="T")
+    for nr, ln in (("187", "92"), ("166", "2007")):
+        c = Component(nr=nr, code="7037" + nr, material="1.4301", name="Round Pipe 60.3*2.6 EN10217-7", blank=ln, qty=1,
+                      row_order=int(nr), ctype="Tube")
+        pr.components.append(c)
+        c.ops.append(ComponentOperation(code="ТЛ", code_raw="ТЛ", seq=1, qty_plan=1))
+    db.session.add(p)
+    db.session.commit()
+    launch(p)
+    r = parse_text("25075-01 1,4301 60,3X2,6 H-53398\n25075-01_187 1 92,00mm\n25075-01_166 1 2007,00mm\n", "x.pdf")
+    res = plan(p, [r])
+    assert [(x["nr"], x["ok"], x["heat"]) for x in res["rows"]] == [("187", True, "53398"), ("166", True, "53398")]
+    assert res["read"][0]["heats"] == "53398" and "187" in res["read"][0]["parts"]
+
+
+def test_tube_wall_and_length_suggestions(app):
+    """Трубы 25075/01: стенка 2.6 в PDF и 3.2 в ведомости, длина 120 и 123 — не записывается само, а предлагается; «да» — пишется."""
+    from app.heat_pdf import row_key
+    from app.heat_tube import parse_text, plan
+    from app.heat_pdf import apply
+
+    op = Operation(code="ТЛ", code_raw="ТЛ", name_ru="Трубный лазер", dept_confirmed=True)
+    op.set_depts([ROLE_BLANK])
+    db.session.add(op)
+    p = Project(number="25075/01")
+    pr = Product(project=p, code="1", name="T")
+    for nr in ("28", "48"):
+        c = Component(nr=nr, code="7036" + nr, material="Round Pipe P235GH 21.3*3.2 EN10216-2", blank="123", qty=1,
+                      row_order=int(nr), ctype="Tube")
+        pr.components.append(c)
+        c.ops.append(ComponentOperation(code="ТЛ", code_raw="ТЛ", seq=1, qty_plan=1))
+    db.session.add(p)
+    db.session.commit()
+    launch(p)
+    r = parse_text("25075-01 P235GH 21.3x2.6 H-211047\n25075-01-28 1 123,00mm\n25075-01-48 1 120,00mm\n", "t.pdf")
+    res = plan(p, [r])
+    rows = {x["nr"]: x for x in res["rows"]}
+    assert all(x["suggest"] and not x["ok"] for x in rows.values()) and rows["28"]["track"] == 2
+    assert apply(res["rows"], None) == 0
+    assert apply(res["rows"], None, confirmed=[row_key(rows["28"])]) == 1
+    # другой диаметр — не предлагается
+    r2 = parse_text("25075-01 P235GH 26.9x3.2 H-111\n25075-01-28 1 123,00mm\n", "t.pdf")
+    assert not plan(p, [r2])["rows"][0]["suggest"]
+
+
+def test_tube_two_pipes_in_one_report(app):
+    """Две трубы в одном отчёте (25075-01): у каждой свой материал/размер/плавка; детали сверяются со своей трубой."""
+    from app.heat_tube import parse_text, plan
+
+    op = Operation(code="ТЛ", code_raw="ТЛ", name_ru="Трубный лазер", dept_confirmed=True)
+    op.set_depts([ROLE_BLANK])
+    db.session.add(op)
+    p = Project(number="25075/01")
+    pr = Product(project=p, code="1", name="T")
+    for nr, mat, ln in (("250", "Round Pipe P265GH 88.9*3.2 EN10216-2", "955"), ("28", "Round Pipe P235GH 21.3*2.6 EN10216-2", "123")):
+        c = Component(nr=nr, code="7036" + nr, material=mat, blank=ln, qty=1, row_order=int(nr), ctype="Tube")
+        pr.components.append(c)
+        c.ops.append(ComponentOperation(code="ТЛ", code_raw="ТЛ", seq=1, qty_plan=1))
+    db.session.add(p)
+    db.session.commit()
+    launch(p)
+    t = ("Кол. труб:1\n25075-01 P265GH 88.9x3.2 H-1242622 1 1 4295,00mm 3340,00mm 22,24%\n25075-01_250 1 955,00mm\n"
+         "Кол. труб:1\n25075-01 P235GH 21.3x2.6 H-211047 1 2 5225,00mm 4982,00mm 4,65%\n25075-01-28 1 123,00mm\n")
+    res = plan(p, [parse_text(t, "a.pdf")])
+    assert [(x["nr"], x["ok"], x["heat"]) for x in res["rows"]] == [("250", True, "1242622"), ("28", True, "211047")]

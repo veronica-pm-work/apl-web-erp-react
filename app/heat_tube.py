@@ -22,6 +22,7 @@ import subprocess
 import tempfile
 
 TOL = 2.0
+TOL_NEAR = 10.0  # длина шире допуска, но не больше — предлагается человеку (03.12.2026)
 HEAT_RE = re.compile(r"(?<![A-Za-z0-9])[HНн]\s*-\s*([A-Za-z0-9./]{3,})")
 # «25075-01 1,4301 60,3X2,6 H-53398»: заказ-часть, описание трубы (материал, размер), плавка
 # в отчётах с несколькими трубами после плавки в той же строке идут длина трубы, остаток, % использования — конец строки не требуем
@@ -142,14 +143,14 @@ def parse_text(text: str, name: str) -> dict:
     """{name, title, proj, desc, heats, parts: [{raw, proj, nrs, length, heat}], error} из текста отчёта."""
     res = {"name": name, "title": "", "proj": "", "desc": "", "heats": [], "parts": [], "error": ""}
     text = text.replace("\u00a0", " ")
-    heats, cur = [], ""
+    heats, cur, cur_desc = [], "", ""
     for line in text.splitlines():
         line = line.strip(" |[](){}")
         m = TITLE_RE.search(line)
         if m and not PART_RE.search(line):
             if not res["title"]:
                 res.update(title=line, proj=f"{m.group(1)}/{m.group(2)}", desc=m.group(3))
-            cur = m.group(4)
+            cur, cur_desc = m.group(4), m.group(3)  # у каждой трубы отчёта свой материал и размер (03.12.2026)
             if cur not in heats:
                 heats.append(cur)
             continue
@@ -158,10 +159,11 @@ def parse_text(text: str, name: str) -> dict:
         gm = None if pm else PART_GLUE_RE.match(line)
         if pm:
             res["parts"].append({"raw": f"{pm.group(1)}-{pm.group(2)}_{pm.group(3)}", "proj": f"{pm.group(1)}/{pm.group(2)}",
-                                 "nrs": re.split(r"[-+]", pm.group(3)), "length": _f(pm.group(5).replace(" ", ",")), "heat": cur})
+                                 "nrs": re.split(r"[-+]", pm.group(3)), "length": _f(pm.group(5).replace(" ", ",")), "heat": cur,
+                                 "desc": cur_desc})
         elif gm:
             res["parts"].append({"raw": f"{gm.group(1)}-{gm.group(2)}_{gm.group(3)}", "proj": f"{gm.group(1)}/{gm.group(2)}",
-                                 "nrs": [gm.group(3)], "length": _f(gm.group(5)), "heat": cur})
+                                 "nrs": [gm.group(3)], "length": _f(gm.group(5)), "heat": cur, "desc": cur_desc})
     # OCR путает символы: плавка со строчными буквами внутри («2Add4») — не плавка, лучше впишут вручную, чем запишем чужую
     bad = [h for h in heats if re.search(r"[a-z]", h)]
     heats = [h for h in heats if h not in bad]
@@ -207,8 +209,8 @@ def _norm_nums(text: str) -> set:
 
 def _desc_check(desc: str, comp):
     """Материал и размер отчёта есть в материале позиции? → [что не совпало]."""
-    mat = " ".join(filter(None, [comp.material, comp.name]))
-    mat_n = mat.replace(",", ".")
+    mat = " ".join(filter(None, [comp.material, comp.name, getattr(comp, "mat_note", "")]))
+    mat_n = mat.replace(",", ".").replace("×", "*").replace("х", "x").replace("Х", "X")  # 03.12.2026: «60,3X2,6» = «60.3*2.6»
     why = []
     for g in GRADE_RE.findall(desc):
         if g.replace(",", ".") not in mat_n:
@@ -222,6 +224,19 @@ def _desc_check(desc: str, comp):
     return why
 
 
+def _only_wall_differs(desc: str, comp) -> bool:
+    """В размере отчёта не хватает не больше одного числа и это не диаметр (наибольшее число размера): обычно толщина стенки."""
+    rest = re.sub(r"[A-Za-z]+\d+[A-Za-z0-9]*", " ", GRADE_RE.sub(" ", desc))  # без марок вида 1,4301 и P235GH
+    want = _norm_nums(rest)
+    if not want:
+        return True
+    mat = " ".join(filter(None, [comp.material, comp.name, getattr(comp, "mat_note", "")]))
+    mat = mat.replace(",", ".").replace("×", "*")
+    have = _norm_nums(re.sub(r"EN\s*\d+(?:[-–]\d+)?", " ", re.sub(r"[A-Za-z]+\d+[A-Za-z0-9]*", " ", GRADE_RE.sub(" ", mat))))
+    miss = [x for x in want if x not in have]
+    return len(miss) <= 1 and max(want) not in miss
+
+
 def plan(project, parsed: list) -> dict:
     """{rows: [{file, raw, nr, op_id, code, heat, current, ok, why, action}], skipped_files: [(файл, причина)]}."""
     from .blanks import _ops
@@ -230,11 +245,13 @@ def plan(project, parsed: list) -> dict:
     for op in _ops(("ТЛ",), [project.id]):
         by_nr.setdefault(str(op.component.nr).strip().lstrip("0") or "0", []).append(op)
     pnum = project.number.split()[0]
-    rows, skipped, done = [], [], set()
+    rows, skipped, done, read = [], [], set(), []
     for pdf in parsed:
         if pdf["error"]:
             skipped.append((pdf["name"], pdf["error"]))
             continue
+        read.append({"name": pdf["name"], "title": pdf["title"] or "—", "desc": ", ".join(dict.fromkeys(p.get("desc") or pdf.get("desc") or "—" for p in pdf["parts"])) or "—",
+                     "heats": ", ".join(pdf["heats"]) or "—", "parts": ", ".join(f"{p['raw']} ({p['length']:g} мм)" for p in pdf["parts"])})
         mine = [p for p in pdf["parts"] if p["proj"] == pnum]
         other = len(pdf["parts"]) - len(mine)
         if not mine:
@@ -257,10 +274,18 @@ def plan(project, parsed: list) -> dict:
                     continue
                 for op in ops:
                     comp = op.component
-                    why = _desc_check(pdf["desc"], comp) if pdf["desc"] else []
+                    desc = part.get("desc") or pdf["desc"]
+                    why = _desc_check(desc, comp) if desc else []
                     lens = [_f(x) for x in NUM_RE.findall((comp.blank or "").replace(",", "."))]
-                    if lens and not any(abs(x - part["length"]) <= TOL for x in lens):
+                    len_bad = bool(lens) and not any(abs(x - part["length"]) <= TOL for x in lens)
+                    len_near = bool(lens) and any(abs(x - part["length"]) <= TOL_NEAR for x in lens)
+                    if len_bad:
                         why.append(f"длина: в ведомости «{comp.blank}», в PDF {part['length']:g} мм (допуск {TOL:g} мм)")
+                    track = 0
+                    if why and desc and not any(w.startswith("материал") for w in why) and (not len_bad or len_near):
+                        # материал (марка) совпал, Nr совпал; расходятся размер (одно число, но не диаметр) и/или длина чуть шире допуска
+                        if _only_wall_differs(desc, comp):
+                            track = 2 if any(w.startswith("размер") for w in why) else 3
                     cur = op.record.heat_no if op.record else ""
                     have = [h.strip() for h in (cur or "").split(";") if h.strip()]
                     action = ""
@@ -269,6 +294,8 @@ def plan(project, parsed: list) -> dict:
                             continue
                         done.add((op.id, heat))
                         action = "уже есть" if all(h in have for h in heat.split("; ")) else ("добавить" if have else "записать")
+                    elif track:
+                        action = "уже есть" if all(h in have for h in heat.split("; ")) else ("добавить" if have else "записать")
                     rows.append({**base, "op_id": op.id, "code": comp.code, "current": cur, "ok": not why,
-                                 "why": "; ".join(why), "action": action, "many": many})
-    return {"rows": rows, "skipped_files": skipped}
+                                 "why": "; ".join(why), "action": action, "many": many, "track": track, "suggest": bool(track)})
+    return {"rows": rows, "skipped_files": skipped, "read": read}
