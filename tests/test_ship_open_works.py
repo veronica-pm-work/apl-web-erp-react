@@ -1,15 +1,15 @@
-"""Отгрузка с незакрытыми работами (04.12.2026): все пути, которыми изделие становится «Отгружено» / «в архиве»,
-пока работы маршрута не закрыты. Тест ФИКСИРУЕТ ТЕКУЩЕЕ поведение — что код позволяет — и печатает его (-s).
+"""Пути к «Отгружено» при незакрытых работах (04.12.2026) — ПОСЛЕ исправления. Раньше этот файл фиксировал, что код позволял:
+отгрузить незапущенное изделие без вопросов; закрыть заказ при незагруженном втором изделии; архивировать изделие с открытой
+работой ОТК; авто-архив считался настоящей отгрузкой. Теперь каждый путь закрыт или помечен; подробности — docs/12_action_map.md.
 Запуск: python -m pytest tests/test_ship_open_works.py -s -q
 """
 from datetime import timedelta
 
 from app.extensions import db
 from app.models import AutoRule, Itp, Project, ProjectLaunch, ShipSkip
-from app.summary import project_stats
+from app.summary import archive_kind, open_ops, project_stats
 from app.timeutil import now_utc
-from tests.conftest import make_xlsx
-from tests.test_e2e_lifecycle import ROUTE, login, ops_of, open_order, setup_people, upload_route
+from tests.test_e2e_lifecycle import login, ops_of, open_order, setup_people, upload_route
 
 SHORT = [["S-1", "Сборка", None, "", 1, 1], ["", "", 1, "СБО", 0, 1], ["", "", 2, "ОТК", 0, 1]]
 
@@ -22,45 +22,40 @@ def _flash(r):
     return " | ".join(m for _, m in getattr(r, "flashes", []))
 
 
-def test_path1_manual_ship_anything(app, sent, no_auto_release, no_auto_dispatch):
-    """Путь 1: кнопка «Отгружено» не смотрит на работы — отгрузить можно изделие, которое даже не запущено."""
+def test_path1_manual_ship_needs_reason(app, sent, no_auto_release, no_auto_dispatch):
+    """Путь 1: кнопка «Отгружено» при незакрытых работах — только с причиной (проверка в самом обработчике)."""
     u = setup_people(app)
     i = open_order(app, u, "26300")
     p = upload_route(app, i)
-    assert p.launch is None and len(_open(p)) == len(ops_of(p))   # не запущено, ни одной работы не сделано
-    r = login(app, "master").post(f"/ship/{p.id}/ship", data={"doc_no": "CMR-1"})
+    assert p.launch is None and len(_open(p)) == len(ops_of(p))
+    master = login(app, "master")
+    r = master.post(f"/ship/{p.id}/ship", data={"doc_no": "CMR-1"})
+    db.session.expire_all()
+    assert "причиной" in _flash(r) and db.session.get(Project, p.id).shipment is None
+    r = master.post(f"/ship/{p.id}/ship", data={"doc_no": "CMR-1", "reason": "заказчик забрал раньше срока"})
     db.session.expire_all()
     p = db.session.get(Project, p.id)
-    print("[1] отгрузка незапущенного изделия:", r.status_code, _flash(r))
-    assert p.shipment.shipped_on is not None                     # отгрузили
-    assert project_stats()[p.id].completed                        # изделие в архиве
-    assert db.session.get(Itp, i.id).closed_at is not None        # заказ закрыт сам
-    assert len(_open(p)) == len(ops_of(p))                        # а работы все открыты
-    assert "не закрыты работы" in _flash(r)                       # единственная защита — предупреждение
+    assert p.shipment.shipped_on is not None and "заказчик забрал" in p.shipment.note   # причина записана
+    assert "не закрыто" in _flash(r) or "незакрытых" in _flash(r)
+    assert len(_open(p)) == len(ops_of(p))                                              # работы остались открытыми
 
 
-def test_path2_second_product_not_loaded(app, sent, no_auto_release, no_auto_dispatch):
-    """Путь 2: заказ из двух изделий, второе ещё не загружено. Отгрузили первое → заказ закрылся → второе
-    загружено в ЗАКРЫТЫЙ заказ: отметки в нём блокируются."""
+def test_path2_order_not_closed_with_unloaded_products(app, sent, no_auto_release, no_auto_dispatch):
+    """Путь 2: заказ не закрывается, пока не указано число изделий и не загружены все."""
     from app.itp import order_closed
 
     u = setup_people(app)
     i = open_order(app, u, "26301")
     p1 = upload_route(app, i, "01")
-    login(app, "master").post(f"/ship/{p1.id}/ship", data={})
+    login(app, "master").post(f"/ship/{p1.id}/ship", data={"reason": "тест отгрузки"})
     db.session.expire_all()
-    assert db.session.get(Itp, i.id).closed_at is not None
+    assert db.session.get(Itp, i.id).closed_at is None                  # число изделий не указано — не закрылся
     p2 = upload_route(app, i, "02")
-    db.session.expire_all()
-    i = db.session.get(Itp, i.id)
-    print("[2] второе изделие загружено в закрытый заказ:", p2 is not None and p2.number,
-          "| заказ закрыт:", i.closed_at is not None, "| отметки блокируются:", p2 is not None and order_closed(p2))
-    # фиксируем текущее поведение: заказ остаётся закрытым, новое изделие в нём «заморожено»
-    assert p2 is not None
+    assert p2 is not None and not order_closed(p2)                      # второе изделие не попало в закрытый заказ
 
 
-def test_path3_ship_skip_ignores_otk(app, sent, no_auto_release, no_auto_dispatch):
-    """Путь 3: «Упаковка и отгрузка не нужны» — готовность не учитывает работы ОТК / ОТК(ВК) (их закрывает журнал)."""
+def test_path3_ship_skip_waits_for_otk(app, sent, no_auto_release, no_auto_dispatch):
+    """Путь 3: «Упаковка и отгрузка не нужны» ждёт, пока закрыта и работа ОТК."""
     from app.shipping import ship_skip_apply
 
     u = setup_people(app)
@@ -69,43 +64,35 @@ def test_path3_ship_skip_ignores_otk(app, sent, no_auto_release, no_auto_dispatc
     next(o for o in ops_of(p) if o.code == "СБО").done_at = now_utc()
     db.session.add(ShipSkip(itp_id=i.id))
     db.session.commit()
-    st = project_stats()[p.id]
-    print("[3] готовность по сводной:", st.work_done, "| открыто:", _open(p))
-    n = ship_skip_apply(i)
-    db.session.expire_all()
-    p = db.session.get(Project, p.id)
-    print("[3] ship_skip: отгружено", n, "| открыто после:", _open(p))
-    assert n == 1 and p.shipment.shipped_on is not None
-    assert _open(p) == ["ОТК S-1"]                                # ОТК не закрыт, а изделие в архиве
+    assert project_stats()[p.id].work_done and open_ops(p) == ["ОТК S-1"]
+    assert ship_skip_apply(i) == 0
+    next(o for o in ops_of(p) if o.code == "ОТК").done_at = now_utc()
+    db.session.commit()
+    assert ship_skip_apply(i) == 1
 
 
-def test_path4_autoarch_ship(app, sent, no_auto_release, no_auto_dispatch):
-    """Путь 4: автоархив «Отгрузка» (правило IT): через N дней после запуска — «Отгружено» (авто-архив), даже если
-    работы никто не закрывал, а правила на сами работы выключены."""
+def test_path4_autoarch_is_not_a_real_shipment(app, sent, no_auto_release, no_auto_dispatch):
+    """Путь 4: авто-архив «Отгрузка» по-прежнему закрывает брошенные проекты, но отгрузкой в отчётах не считается."""
     from app import autoarch
+    from app.planning import facts
 
     u = setup_people(app)
     i = open_order(app, u, "26303")
     p = upload_route(app, i)
-    long_ago = now_utc() - timedelta(days=40)
-    db.session.add(ProjectLaunch(project_id=p.id, launched_at=long_ago))
+    db.session.add(ProjectLaunch(project_id=p.id, launched_at=now_utc() - timedelta(days=40)))
     db.session.add(AutoRule(key="ship", on=True, days=20))
     db.session.commit()
-    n1 = autoarch.tick(now_utc())                                # первый проход — предупреждение
-    n2 = autoarch.tick(now_utc() + timedelta(days=3))            # через WARN_DAYS — закрытие
+    autoarch.tick(now_utc())
+    autoarch.tick(now_utc() + timedelta(days=3))
     db.session.expire_all()
     p = db.session.get(Project, p.id)
-    print("[4] автоархив: проход 1 →", n1, ", проход 2 →", n2, "| отгружено:", p.shipment is not None and p.shipment.shipped_on,
-          "| открыто работ:", len(_open(p)), "из", len(ops_of(p)))
-    assert p.shipment is not None and p.shipment.shipped_on is not None
-    assert len(_open(p)) == len(ops_of(p))
+    assert p.shipment.shipped_on is not None and archive_kind(p) == "auto"
+    assert facts(p)["ship"] == "na"                                     # плановые даты: отгрузки не было
 
 
-def test_path5_work_done_zero_total(app, sent, no_auto_release, no_auto_dispatch):
-    """Путь 5: у изделия только ОТК-работа, деталей ВК нет — «готовность» не считается вообще (total = 0)."""
+def test_path5_only_otk_work(app, sent, no_auto_release, no_auto_dispatch):
+    """Путь 5: у изделия только ОТК-работа — «готово» само не станет (0 из 0)."""
     u = setup_people(app)
     i = open_order(app, u, "26304")
     p = upload_route(app, i, "01", rows=[["S-1", "Сборка", None, "", 1, 1], ["", "", 1, "ОТК", 0, 1]])
-    st = project_stats()[p.id]
-    print("[5] только ОТК: work =", st.work, "| work_done =", st.work_done)
-    assert st.work_done is False                                 # изделие не может стать «готовым» само
+    assert project_stats()[p.id].work_done is False

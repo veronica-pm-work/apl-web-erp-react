@@ -1153,6 +1153,7 @@ def project_release(project_id):
                   "success")
         return redirect(back)
     if p.release is not None:
+        flash(f"{p.number}: чертежи уже выданы в производство — повторно нажимать не нужно.", "warning")
         return redirect(back)
     if p.bom is not None and p.itp_link is None:
         flash(f"{p.number}: сначала привяжите BOM к заказу (кнопка «Привязать к заказу» на странице BOM).", "danger")
@@ -1682,6 +1683,8 @@ def inspect(project_id):
         flash("Контроль пройден: " + ", ".join(f"{c.part.label} — {c.qty:g} шт" for c in done)
               + ". Мастер получил письмо.", "success")
         _report(notifications.notify_passed(p, done))
+    elif not (not_received or too_early):
+        flash("Выбранные детали уже проверены — ничего нового не отмечено.", "warning")
     return _back(p)
 
 

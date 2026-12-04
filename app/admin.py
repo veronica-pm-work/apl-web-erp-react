@@ -1236,7 +1236,15 @@ def projects_close():
                 miss.append(f"{p.number}: не отмечено «Отгружено»")
         if not i.projects:
             miss.append("нет изделий")
-        orders.append({"itp": i, "miss": miss, "ready": bool(i.projects) and all(
+        else:
+            from .itp import order_pending
+
+            why = order_pending(i)
+            if why and not any(m.endswith("«Отгружено»") for m in miss):
+                miss.append(f"{i.number}: {why}")
+            elif why and why.startswith(("не указано", "загружено")):
+                miss.append(f"{i.number}: {why}")
+        orders.append({"itp": i, "miss": miss, "ready": bool(i.projects) and not order_pending(i) and all(
             stats.get(p.id) is not None and stats[p.id].completed for p in i.projects)})
     from . import autoarch
 

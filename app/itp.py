@@ -33,7 +33,7 @@ from .fields import can_edit
 from .menu import can, module_required
 from .models import (ITP_CUSTOMERS, ROLE_BLANK, ROLE_DESIGN, ROLE_IT, ROLE_LEAD, ROLE_MARKETING, ROLE_PM, ROLE_QC,
                      ROLE_SVAR, ROLE_TECH, ROLE_TECHHEAD, ROLE_WELD, Assignment, Itp, ItpLink, ItpMail, ItpMember, Project,
-                     ProjectMember, User, UserContact, WpsReady)
+                     OrderExpect, ProjectMember, User, UserContact, WpsReady)
 from .timeutil import fmt, now_utc
 
 log = logging.getLogger(__name__)
@@ -545,11 +545,11 @@ def can_reopen(itp) -> bool:
 
 def open_works(itp) -> list:
     """Не выполненные работы изделий заказа: «СБО S-1» (для предупреждения при закрытии / отгрузке)."""
+    from .summary import open_ops
+
     out = []
     for p in itp.projects:
-        for pr in p.products:
-            for c in pr.components:
-                out += [f"{o.code} {c.code}" for o in c.ops if o.state != "d"]
+        out += open_ops(p)
     return out
 
 
@@ -1073,13 +1073,34 @@ def release_reminders(now=None) -> list:
     return out
 
 
+def expected_n(i) -> int | None:
+    """Сколько изделий в заказе по данным маркетинга / РП; None — не указано."""
+    return i.expect.n_products if i.expect is not None else None
+
+
+def order_pending(i) -> str:
+    """Почему заказ ещё нельзя закрыть как завершённый; пустая строка — можно (04.12.2026): число изделий указано,
+    загружено не меньше, и каждое изделие отгружено или помечено «отгрузка не нужна»."""
+    ps = i.projects
+    n = expected_n(i)
+    if n is None:
+        return "не указано число изделий в заказе (указывают маркетинг или руководитель проекта)" if ps else "нет изделий"
+    if len(ps) < n:
+        return f"загружено изделий {len(ps)} из {n}"
+    waiting = [p.number for p in ps if not (p.shipment is not None and p.shipment.shipped_on)]
+    if waiting:
+        return "не отгружено: " + ", ".join(waiting[:6]) + ("…" if len(waiting) > 6 else "")
+    return ""
+
+
 def auto_close_orders(now=None) -> int:
-    """Все изделия заказа отгружены («Отгрузка» → «Отгружено») — заказ уходит в архив сам."""
+    """Заказ уходит в архив сам, только когда указано число изделий, все они загружены и каждое отгружено либо помечено
+    «отгрузка не нужна» (решение владельца 04.12.2026: раньше закрывался, когда отгружены все ЗАГРУЖЕННЫЕ изделия —
+    технологи грузят изделия по очереди и числа не знают)."""
     now = now or now_utc()
     n = 0
     for i in Itp.query.filter(Itp.closed_at.is_(None)).all():
-        ps = i.projects
-        if ps and all(p.shipment is not None and p.shipment.shipped_on for p in ps):
+        if i.projects and not order_pending(i):
             i.closed_at = now
             n += 1
     if n:
@@ -1700,11 +1721,21 @@ def save_head(itp_id):
     i.title = (request.form.get("title") or "").strip()[:300]
     i.customer = (request.form.get("customer") or "").strip()[:200]
     i.cust_kind = kind if kind in dict(ITP_CUSTOMERS) else i.cust_kind
+    raw = (request.form.get("n_products") or "").strip()
+    if raw:  # сколько изделий в заказе (04.12.2026): без этого числа заказ сам не закрывается
+        if not raw.isdigit() or not 1 <= int(raw) <= 99:
+            flash("Число изделий в заказе — целое от 1 до 99.", "danger")
+            return redirect(url_for("itp.view", itp_id=i.id))
+        if i.expect is None:
+            i.expect = OrderExpect(n_products=int(raw), set_by=current_user)
+        else:
+            i.expect.n_products, i.expect.set_by = int(raw), current_user
     d = load_data(i)
     d["proj"]["equip"], d["proj"]["customer"] = i.title, i.customer
     i.data = json.dumps(d, ensure_ascii=False)
     save_order_fields(i)
     db.session.commit()
+    auto_close_orders()  # число изделий могли уменьшить — заказ мог стать завершённым
     flash(f"Заказ {i.number}: сохранено.", "success")
     return redirect(url_for("itp.view", itp_id=i.id))
 
@@ -1746,6 +1777,9 @@ def design_done(itp_id):
     d = i.member("design")
     if i.handed_to != "design" or d is None or (d.user_id != current_user.id and not can_edit("itp", "team_design")):
         abort(403)
+    if i.design_done_at:
+        flash(f"ITP {i.number}: чертежи уже отданы в технологический отдел — повторно нажимать не нужно.", "warning")
+        return redirect(url_for("itp.view", itp_id=i.id))
     if not i.design_done_at:
         i.design_done_at, i.design_done_by = now_utc(), current_user
         db.session.commit()
@@ -2051,7 +2085,8 @@ def brigade(itp_id, project_id):
     if add:
         u = User.query.filter_by(id=add, role=FITTER_ROLE).first()
         if u is None:
-            abort(400)
+            flash("Такого слесаря-сборщика нет в списке — выберите человека из выпадающего списка.", "danger")
+            return redirect(url_for("itp.view", itp_id=i.id, tab="routes", _anchor=f"rt-{p.id}"))
         if not Assignment.query.filter_by(project_id=p.id, user_id=u.id).first():
             p.assignments.append(Assignment(user=u))
             flash(f"{p.number}: в бригаду — {u.display_name}.", "success")

@@ -17,7 +17,7 @@
 
   <ol class="sh-steps">
     <li class="{{ 'ok' if r.ready else 'cur' }}"><b>Все работы выполнены</b>
-      <span class="mu sm">{% if r.ready %}по отметкам в программе{% else %}работ {{ r.work[0] }} из {{ r.work[1] }}{% endif %}</span></li>
+      <span class="mu sm">{% if r.ready %}по отметкам в программе{% else %}не закрыто: {{ r.open|length }}{% if r.open %} — {{ r.open[:3]|join(', ') }}{{ '…' if r.open|length > 3 }}{% endif %}{% endif %}</span></li>
     <li class="{{ 'ok' if sh and sh.packed_at else ('cur' if r.ready or r.view == 'todo' else '') }}"><b>Упаковано</b>
       {% if sh and sh.packed_at %}<span class="mu sm">{{ sh.packed_at|dt }}{{ ' · ' ~ sh.packed_by.display_name if sh.packed_by }}</span>
         {% if edit_pack and r.view == 'todo' %}<form method="post" action="{{ url_for('ship.pack', project_id=p.id) }}" class="inl">
@@ -27,16 +27,22 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if back %}<input type="hidden" name="next" value="{{ back }}">{% endif %}<button class="btn sec">Упаковано</button></form>
       {% else %}<span class="mu sm">нет</span>{% endif %}</li>
     <li class="{{ 'ok' if r.view == 'done' else 'cur' if sh and sh.packed_at else '' }}"><b>Отгружено</b>
-      {% if r.view == 'done' %}<span class="mu sm">{{ sh.shipped_on.strftime('%d.%m.%Y') }}{% if sh.doc_no %} · {{ sh.doc_no }}{% endif %}{{ ' · ' ~ sh.shipped_by.display_name if sh.shipped_by }}</span>
+      {% if r.view == 'done' %}<span class="mu sm">{{ sh.shipped_on.strftime('%d.%m.%Y') }}{% if sh.doc_no %} · {{ sh.doc_no }}{% endif %}{{ ' · ' ~ sh.shipped_by.display_name if sh.shipped_by }}{% if sh.note %}<br>{{ sh.note }}{% endif %}</span>
         {% if edit_ship %}<form method="post" action="{{ url_for('ship.ship', project_id=p.id) }}" class="inl" onsubmit="return confirm('Снять отметку «Отгружено» у {{ p.number }}?')">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if back %}<input type="hidden" name="next" value="{{ back }}">{% endif %}<input type="hidden" name="undo" value="1"><button class="lc-undo">снять</button></form>{% endif %}
       {% elif edit_ship %}
-        <form method="post" action="{{ url_for('ship.ship', project_id=p.id) }}" class="sh-f"
-              onsubmit="return {{ 'true' if r.ready else 'confirm(\'Не все работы отмечены выполненными. Отметить отгрузку?\')' }}">
+        <form method="post" action="{{ url_for('ship.ship', project_id=p.id) }}" class="sh-f">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if back %}<input type="hidden" name="next" value="{{ back }}">{% endif %}
           <input type="date" name="on" value="{{ today.isoformat() }}" aria-label="Дата отгрузки">
           <input type="text" name="doc_no" maxlength="80" placeholder="№ накладной / CMR" aria-label="Номер документа">
+          {% if not r.ready %}<input type="text" name="reason" maxlength="200" required minlength="3" placeholder="Причина: не закрыто {{ r.open|length }} — почему отгружаем" aria-label="Причина отгрузки при незакрытых работах" style="min-width:260px">{% endif %}
           <button class="btn">Отгружено</button></form>
+        <details class="help-d"><summary>Отгрузка не нужна</summary>
+          <form method="post" action="{{ url_for('ship.noship', project_id=p.id) }}" class="sh-f" onsubmit="return confirm('Отметить «отгрузка не нужна» у {{ p.number }}? Изделие уйдёт в архив без отгрузки.')">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if back %}<input type="hidden" name="next" value="{{ back }}">{% endif %}
+            <input type="text" name="reason" maxlength="200" required minlength="3" placeholder="Почему отгрузка не нужна (остаётся у нас, входит в другое изделие…)" style="min-width:300px">
+            <button class="btn sec">Отгрузка не нужна</button></form>
+          <p class="mu sm">Изделие уйдёт в архив с пометкой «отгрузка не нужна». Заказ закроется, когда каждое изделие отгружено или помечено так.</p></details>
       {% else %}<span class="mu sm">нет</span>{% endif %}</li>
   </ol>
 </section>

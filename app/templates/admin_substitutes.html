@@ -1,0 +1,42 @@
+{% extends "layout.html" %}
+{# «Замещение» (IT, «Люди и права»): кто на время отсутствует и кто его замещает. Логины не меняются. #}
+{% block title %}Замещение · APL Production{% endblock %}
+{% block ctx %}{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Замещение</h1><span class="mu">на время отпуска или болезни, без смены логина</span></div>
+
+<details class="help-d" open><summary>Как это работает</summary>
+  <p class="mu sm">Заместитель входит под своим логином и паролем. На срок замещения у него <b>роль отсутствующего</b>: его меню, закладки и права.
+    Своя роль заместителя на это время отключена и вернётся сама — после даты окончания, по кнопке «Вернуть сейчас» или при ближайшей проверке (раз в час и при входе).
+    Отметки в программе записываются на имя заместителя. Заместителю нужно войти заново, чтобы меню обновилось.
+    Нельзя заместить суперпользователя или сотрудника IT, и нельзя назначить заместителем того, кто уже замещает или замещается.</p></details>
+
+<section class="rg-card"><header><b>Назначить заместителя</b></header>
+  <form method="post" class="cf-row" style="flex-wrap:wrap;gap:12px;align-items:flex-end">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label><b>Отсутствует</b><br><select name="absent" required>
+      <option value="">— выберите —</option>
+      {% for u in users %}<option value="{{ u.id }}">{{ u.display_name }} · {{ u.role_label }}{% if u.role_name %}, {{ u.role_name }}{% endif %}</option>{% endfor %}</select></label>
+    <label><b>Замещает</b><br><select name="deputy" required>
+      <option value="">— выберите —</option>
+      {% for u in users %}<option value="{{ u.id }}">{{ u.display_name }} · {{ u.role_label }}</option>{% endfor %}</select></label>
+    <label><b>С</b><br><input type="date" name="starts" value="{{ today.isoformat() }}"></label>
+    <label><b>По (включительно)</b><br><input type="date" name="ends" required></label>
+    <label><b>Заметка</b><br><input type="text" name="note" maxlength="200" placeholder="отпуск" style="width:200px"></label>
+    <button class="btn">Назначить</button>
+  </form>
+</section>
+
+<section class="rg-card"><header><b>Замещения</b> <span class="mu sm">{{ rows|length }}</span></header>
+  {% for s in rows %}
+  <div class="bk-row">
+    <div><b>{{ s.deputy.display_name }}</b> замещает <b>{{ s.absent.display_name }}</b>
+      <span class="chip {{ 's-w' if s.state == 'active' else ('s-i' if s.state == 'plan' else 's-p') }}">{{ {'plan': 'ещё не началось', 'active': 'действует', 'done': 'закончено'}[s.state] }}</span>
+      <div class="mu sm">{{ s.starts_on.strftime('%d.%m.%Y') }} — {{ s.ends_on.strftime('%d.%m.%Y') }}{% if s.note %} · {{ s.note }}{% endif %} · назначил(а) {{ s.created_by.display_name if s.created_by else '—' }}</div></div>
+    {% if s.state != 'done' %}<div class="bk-ra">
+      <form method="post" action="{{ url_for('subst.end', sub_id=s.id) }}" class="inl" onsubmit="return confirm('Закончить замещение сейчас? Заместитель вернётся к своей роли.')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn sec bsm">Вернуть сейчас</button></form></div>{% endif %}
+  </div>
+  {% else %}<div class="empty">Замещений пока нет.</div>{% endfor %}
+</section>
+{% endblock %}

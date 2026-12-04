@@ -494,8 +494,11 @@ def test_owner_decisions_coop_unknown_archive(app, sent, no_auto_release):
     # «Отгружено» — изделие в архиве, заказ закрыт сам
     pp = db.session.get(Project, p.id)
     pp.shipment = ProjectShipment()
+    from app.models import OrderExpect
+
+    db.session.add(OrderExpect(itp_id=pp.itp_link.itp_id, n_products=1))  # число изделий указано (04.12.2026)
     db.session.commit()
-    st.post(f"/ship/{p.id}/ship", data={"on": date.today().isoformat()})
+    st.post(f"/ship/{p.id}/ship", data={"on": date.today().isoformat(), "reason": "тест: отгрузка при открытых работах"})
     db.session.expire_all()
     assert project_stats()[p.id].completed and db.session.get(Project, p.id).itp_link.itp.closed_at is not None
 
@@ -529,6 +532,9 @@ def test_archive_exports(app, sent):
     i = p.itp_link.itp
     pp = db.session.get(Project, p.id)
     pp.shipment = ProjectShipment(shipped_on=date.today())
+    from app.models import OrderExpect
+
+    db.session.add(OrderExpect(itp_id=i.id, n_products=1))  # число изделий указано (04.12.2026)
     db.session.commit()
     login(app, "store")  # склад отмечать не нужно — отгрузка уже записана
     from app.itp import auto_close_orders

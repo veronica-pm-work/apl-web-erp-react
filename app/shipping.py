@@ -21,7 +21,7 @@ SHIP_PHOTO_DAYS = 5
 def rows(view="todo"):
     """todo — к отгрузке (запущенные / в работе, не отгружено); done — отгружено."""
     from .planning import plans_of
-    from .summary import project_stats
+    from .summary import open_ops, project_stats
     from .workspace import done_since
 
     stats = project_stats()
@@ -42,7 +42,8 @@ def rows(view="todo"):
             continue  # ещё не в производстве
         plan = plans_of(p).get("ship")
         pack_ops = [o for pr in p.products for c in pr.components for o in c.ops if o.code == "УПК"]
-        out.append({"p": p, "pr": p.products[0], "sh": sh, "ready": bool(st and st.work_done),
+        left = open_ops(p) if view == "todo" else []
+        out.append({"p": p, "pr": p.products[0], "sh": sh, "ready": bool(st and st.work_done) and not left, "open": left,
                     "work": st.work if st else [0, 0], "plan": plan.plan_date if plan else None,
                     "pack_ops": (sum(1 for o in pack_ops if o.state == "d"), len(pack_ops)), "view": view})
     key = (lambda r: (r["plan"] is None, r["plan"] or date.max, r["p"].number)) if view == "todo" else \
@@ -119,22 +120,80 @@ def ship(project_id):
     except ValueError:
         flash("Неверная дата отгрузки.", "danger")
         return _back(url_for("ship.index", _anchor=f"s-{p.id}"))
+    from .summary import open_ops
+
+    left = open_ops(p)
+    reason = _reason()
+    if left and not reason:  # проверка в самом обработчике, а не только в кнопке (04.12.2026)
+        flash(f"{p.number}: не закрыто {len(left)}: " + ", ".join(left[:8]) + ("…" if len(left) > 8 else "")
+              + ". Отгрузить можно только с причиной — заполните поле «Причина».", "danger")
+        db.session.rollback()  # пустая строка отгрузки, созданная выше, не нужна
+        return _back(url_for("ship.index", _anchor=f"s-{p.id}"))
     sh.shipped_on, sh.shipped_by = d, current_user
     sh.doc_no = (request.form.get("doc_no") or "").strip()[:80]
-    sh.note = (request.form.get("note") or "").strip()[:300]
+    note = (request.form.get("note") or "").strip()
+    sh.note = ((f"Отгружено при незакрытых работах ({len(left)}): {reason}" + (f" · {note}" if note else "")) if left else note)[:300]
     if sh.packed_at is None:
         sh.packed_at, sh.packed_by = now_utc(), current_user
     db.session.commit()
     from .itp import auto_close_orders
 
-    closed = auto_close_orders()  # все изделия заказа отгружены — заказ в архив сразу (решение владельца 24.11.2026)
-    left = [f"{o.code} {c.code}" for pr in p.products for c in pr.components for o in c.ops if o.state != "d"]
-    if left:  # отгрузка закрывает изделие, но незакрытые работы остаются в данных — предупреждаем (04.12.2026)
-        flash(f"{p.number}: отгружено, но не закрыты работы ({len(left)}): " + ", ".join(left[:8]) + ("…" if len(left) > 8 else "")
-              + ". Закройте их или сообщите технологу.", "warning")
+    closed = auto_close_orders()  # заказ в архив сразу, но только когда загружены ВСЕ изделия и все отгружены / «не нужна»
+    if left:  # отгрузка закрывает изделие, незакрытые работы остаются в данных — предупреждаем (04.12.2026)
+        flash(f"{p.number}: отгружено при незакрытых работах ({len(left)}): " + ", ".join(left[:8]) + ("…" if len(left) > 8 else "")
+              + f". Причина записана: {reason}. Закройте работы или сообщите технологу.", "warning")
     flash(f"{p.number}: отгружено {d.strftime('%d.%m.%Y')}" + (f", документ {sh.doc_no}" if sh.doc_no else "")
-          + " — изделие в «Архиве проектов»." + (" Заказ отгружен полностью и закрыт (в архиве)." if closed else ""),
-          "success")
+          + " — изделие в «Архиве проектов»." + _order_tail(p, closed), "success")
+    return _back(url_for("ship.index"))
+
+
+def _reason() -> str:
+    """Причина из формы (поле reason); короче 3 знаков — как пустая."""
+    text = " ".join((request.form.get("reason") or "").split())[:200]
+    return text if len(text) >= 3 else ""
+
+
+def _order_tail(p, closed) -> str:
+    """Фраза про заказ после отметки: закрыт или чего ему ещё не хватает."""
+    if closed:
+        return " Заказ завершён и закрыт (в архиве)."
+    from .itp import order_pending
+
+    link = getattr(p, "itp_link", None)
+    if link is not None and link.itp.closed_at is None:
+        why = order_pending(link.itp)
+        if why:
+            return f" Заказ {link.itp.number} остаётся открытым: {why}."
+    return ""
+
+
+@bp.post("/ship/<int:project_id>/noship")
+@module_required("ship")
+def noship(project_id):
+    """«Отгрузка не нужна» у ОДНОГО изделия заказа (04.12.2026): изделие остаётся у нас / входит в другое. Причина обязательна;
+    в списках и отчётах помечено «отгрузка не нужна» (документ SKIP_DOC), в Progress report вместо отгрузки считается
+    финальная сборка 1 уровня."""
+    if not can_edit("ship", "shipped"):
+        abort(403)
+    p = db.get_or_404(Project, project_id)
+    reason = _reason()
+    if not reason:
+        flash(f"{p.number}: укажите причину, почему отгрузка не нужна.", "danger")
+        return _back(url_for("ship.index", _anchor=f"s-{p.id}"))
+    from .summary import open_ops
+
+    left = open_ops(p)
+    sh = _sh(p)
+    now = now_utc()
+    sh.packed_at = sh.packed_at or now
+    sh.shipped_on, sh.shipped_by, sh.doc_no = to_local(now).date(), current_user, SKIP_DOC
+    sh.note = (f"Отгрузка не нужна: {reason}" + (f" (не закрыто работ: {len(left)})" if left else ""))[:300]
+    db.session.commit()
+    from .itp import auto_close_orders
+
+    closed = auto_close_orders()
+    flash(f"{p.number}: отмечено «отгрузка не нужна» ({reason})." + _order_tail(p, closed)
+          + (f" Внимание: не закрыто {len(left)}: " + ", ".join(left[:6]) if left else ""), "warning" if left else "success")
     return _back(url_for("ship.index"))
 
 
@@ -145,7 +204,7 @@ def ship_skip_apply(itp=None, now=None) -> int:
     """«Упаковка и отгрузка не нужны» у заказа (25.11.2026): изделие, у которого все работы выполнены, — «Упаковано» и
     «Отгружено» сами (№ документа SKIP_DOC) → архив. → сколько изделий."""
     from .models import ShipSkip
-    from .summary import project_stats
+    from .summary import open_ops, project_stats
 
     now = now or now_utc()
     itps = [itp] if itp is not None else [s.itp for s in ShipSkip.query.all()]
@@ -156,8 +215,8 @@ def ship_skip_apply(itp=None, now=None) -> int:
             continue
         for p in i.projects:
             st = stats.get(p.id)
-            if st is None or st.completed or not st.work_done:
-                continue
+            if st is None or st.completed or not st.work_done or open_ops(p):
+                continue  # открытая работа ОТК или непроверенная деталь ВК — изделие не архивируется (04.12.2026)
             sh = _sh(p)
             sh.packed_at = sh.packed_at or now
             sh.shipped_on, sh.doc_no = to_local(now).date(), SKIP_DOC

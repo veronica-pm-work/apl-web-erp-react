@@ -1,0 +1,24 @@
+{# Рабочий после «Отметить»: количество сам не меняет — запрос мастеру или брак (04.12.2026). Нужны: op, qd (сколько сделано) #}
+{% set mine = op.corrections|selectattr('state', 'in', ['open', 'applied'])|list %}
+{% set last = op.corrections|selectattr('kind', 'in', ['request', 'defect'])|list|last %}
+{% if last and last.state in ('approved', 'rejected') and last.decided_at %}
+<div class="mu sm" title="{{ last.decided_by.display_name if last.decided_by else '' }}">{{ 'Мастер подтвердил' if last.state == 'approved' else 'Мастер отклонил' }}{% if last.decision_note %}: {{ last.decision_note }}{% endif %}</div>
+{% endif %}
+{% if mine %}<div class="mu sm">⏳ У мастера: {% for c in mine %}{{ 'брак ' ~ (c.qty|qty) ~ ' шт' if c.kind == 'defect' else 'запрос на исправление' }}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+<details class="corr">
+  <summary class="btn bsm" title="Ошиблись или деталь испорчена? Количество после «Отметить» сами не меняйте — сообщите мастеру">Исправить?</summary>
+  <form method="post" action="{{ url_for('corr.create', op_id=op.id) }}" class="mk-f" style="flex-wrap:wrap;margin-top:6px">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="kind" value="request">
+    <input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}#{{ anchor|default('r-' ~ op.id) }}">
+    <input type="number" name="qty" min="0" step="any" placeholder="сколько должно быть" aria-label="Сколько должно быть (если знаете)" style="width:150px">
+    <input type="text" name="note" maxlength="300" placeholder="Что исправить" aria-label="Что исправить" style="min-width:180px" required>
+    <button class="btn bsm">Запрос мастеру</button>
+  </form>
+  <form method="post" action="{{ url_for('corr.create', op_id=op.id) }}" class="mk-f" style="flex-wrap:wrap;margin-top:6px">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="kind" value="defect">
+    <input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}#{{ anchor|default('r-' ~ op.id) }}">
+    <input type="number" name="qty" min="1" step="1" value="1" max="{{ qd|qty }}" aria-label="Сколько штук брак" style="width:70px">
+    <input type="text" name="note" maxlength="300" placeholder="Причина (необязательно)" aria-label="Причина брака" style="min-width:180px">
+    <button class="btn bsm" title="Испорченные штуки списываются сразу, работа открывается снова">Брак, шт</button>
+  </form>
+</details>

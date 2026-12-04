@@ -65,6 +65,7 @@
 {% set edit_cut, edit_heat = can_edit(sid, 'cut'), can_edit(sid, 'heat') and not st.heat_auto %}
 {% set show_cut, show_heat = can_view(sid, 'cut'), can_view(sid, 'heat') %}
 <div class="crumb"><a href="{{ url_for('blk.station_page', sid=sid) }}">{{ st.t }}</a> › {{ project.number }}</div>
+{% include "_corr_list.html" %}
 <div class="ord-head"><h1>{{ st.t }} · {{ project.number }}</h1>
   <div class="lc-act">
     <a class="btn sec bsm" href="{{ url_for('blk.station_export', sid=sid, project=project.id) }}">⬇ Excel</a>
@@ -204,7 +205,7 @@
             {% if st.comment %}<input type="text" class="cmt" name="comment" value="{{ r.comment }}" maxlength="300"
                    placeholder="Комментарий" aria-label="Комментарий {{ r.comp.code }}" style="min-width:160px">{% endif %}
             <button class="btn bsm">Отметить</button>
-          </form>{% endif %}
+          </form>{% if corr_level() == 0 and r.done_qty %}{% set qd = r.done_qty %}{% include "_corr_row.html" %}{% endif %}{% endif %}
           {% if st.comment and r.comment and not edit_cut %}<div class="mu sm" title="Комментарий работника">💬 {{ r.comment }}</div>{% endif %}
           <a class="ic-b eye" href="{{ url_for('prod.part_card', comp_id=r.comp.id, back=request.full_path.rstrip('?')) }}" title="Открыть карточку детали" aria-label="Карточка детали {{ r.comp.code }}"></a>
         </div>

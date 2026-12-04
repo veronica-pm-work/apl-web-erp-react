@@ -121,6 +121,32 @@ def project_stats() -> dict:
     return stats
 
 
+def open_ops(p, include_qc: bool = True) -> list:
+    """ЕДИНЫЙ список «что не закрыто» у части проекта (04.12.2026): «СБО S-1» по каждой невыполненной работе маршрута и
+    «детали ВК: проверено k из n». include_qc=False — без работ ОТК / ОТК(ВК) (их закрывает журнал ОТК и контроль ВК).
+    Им пользуются отгрузка, «отгрузка не нужна», закрытие заказа и «Спорное»; `work_done` в сводной считает без ОТК."""
+    out = []
+    for pr in p.products:
+        for c in pr.components:
+            out += [f"{o.code} {c.code}" for o in c.ops if o.state != "d" and (include_qc or o.code not in QC_NORM)]
+    parts = db.session.query(func.count(Part.id), func.count(Part.inspected_at)).filter(Part.project_id == p.id).one()
+    if parts[0] and parts[1] < parts[0]:
+        out.append(f"детали ВК: проверено {parts[1]} из {parts[0]}")
+    return out
+
+
+def archive_kind(p) -> str:
+    """Почему изделие в архиве: ship — отгружено на самом деле; noship — «отгрузка не нужна»; auto — авто-архив IT
+    (отгрузка НЕ была); closed — закрыто кнопкой; "" — не в архиве. Отчёты считают отгрузкой только ship."""
+    from .autoarch import AUTO_DOC
+    from .shipping import SKIP_DOC
+
+    sh = p.shipment
+    if sh is not None and sh.shipped_on:
+        return "auto" if sh.doc_no == AUTO_DOC else ("noship" if sh.doc_no == SKIP_DOC else "ship")
+    return "closed" if p.closed is not None else ""
+
+
 def order_of(number: str) -> str:
     """26120/03.1 -> заказ 26120."""
     return number.split("/")[0]

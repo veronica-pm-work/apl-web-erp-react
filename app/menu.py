@@ -90,7 +90,7 @@ MODULES = [
     # что показывают накопленные отметки: качество данных, выработка, циклы ВК и ОТК, сроки (по умолчанию — IT)
     {"id": "analytics", "sec": "Обзор", "t": "Аналитика", "endpoint": "an.index"},
     {"id": "parch", "sec": "Обзор", "t": "Архив проектов", "endpoint": "main.project_archive"},
-    {"id": "stall", "sec": "Обзор", "t": "Зависшие", "endpoint": "stall.index"},  # 04.12.2026: шаги, которые никто не сделал
+    {"id": "stall", "sec": "Обзор", "t": "Зависшие", "endpoint": "stall.index", "counter": "stall"},  # 04.12.2026: шаги, которые никто не сделал
     # Входной контроль продукции внешней кооперации (названия — решение владельца 24.11.2026, ≤ 24 символов в меню):
     # перечень (технолог) → заказ (снабжение) → количественная приёмка (склад) → контроль качества и оформление
     # результатов (ОТК) → выдача в бригаду (мастер)
@@ -131,6 +131,7 @@ MODULES = [
     {"id": "users", "sec": "Люди и права", "t": "Пользователи и пароли", "endpoint": "admin.users",
      "admin": True, "also": ("admin.user_edit",)},
     {"id": "rights", "sec": "Люди и права", "t": "Права доступа", "endpoint": "admin.rights", "admin": True},
+    {"id": "subst", "sec": "Люди и права", "t": "Замещение", "endpoint": "subst.index", "admin": True},
     {"id": "tpl", "sec": "Люди и права", "t": "Шаблоны модулей", "endpoint": "admin.templates", "admin": True},
     {"id": "mail", "sec": "Система", "t": "Почта уведомлений", "endpoint": "admin.mail", "admin": True},
     {"id": "mailing", "sec": "Система", "t": "Рассылка", "endpoint": "admin.mailing", "admin": True},
@@ -332,6 +333,10 @@ def _counter(kind):
     """Число в кружке у пункта меню (сколько задач ждёт)."""
     if kind == "dkb":
         return _counter_dkb()
+    if kind == "stall":  # шаги цепочки, которые уже висят дольше первого срока (04.12.2026)
+        from .stall import stalled_count
+
+        return stalled_count()
     if kind == "coop":  # ещё не прошли входной контроль (технолог — только в своих проектах)
         parts = Part.query.filter(Part.inspected_at.is_(None)).all()
         if current_user.role in (ROLE_TECH, ROLE_TECHHEAD):

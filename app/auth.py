@@ -51,6 +51,9 @@ def login():
     if current_user.is_authenticated:
         return redirect(url_for("main.home"))
     if request.method == "POST":
+        from .substitute import tick as subst_tick
+
+        subst_tick()  # замещения: роль заместителя должна быть актуальной в момент входа (04.12.2026)
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         user = User.query.filter_by(username=username).first()

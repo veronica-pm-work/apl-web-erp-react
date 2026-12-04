@@ -416,6 +416,13 @@ def station_done(sid, op_id):
     if qty < 0 or (plan and qty > plan):
         flash(f"Укажите количество от 0 до {plan:g}.", "danger")
         return _back(sid, op)
+    from . import correct
+
+    msg = correct.block(op, qty)  # после «Отметить» рабочий количество сам не уменьшает (04.12.2026)
+    if msg:
+        flash(msg, "danger")
+        return _back(sid, op)
+    correct.log_fix(op, qty)
     op.qty_fact = qty or None
     op.fact_worker = ""  # отметка пользователя системы, не «из файла»
     op.done_by = current_user if qty else None

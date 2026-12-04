@@ -294,6 +294,9 @@ def test_scenario_a_full_path(app, sent, no_auto_release, no_auto_dispatch):
     print("\n[A] не закрыты после всех шагов:", undone)
     print("[A] stats: laser", st.laser, "other", st.other, "qc", st.qc, "work_done", st.work_done, "completed", st.completed)
     # отгрузка
+    mkt = login(app, "mkt")  # число изделий в заказе знает маркетинг (04.12.2026) — без него заказ сам не закрывается
+    step("A:26150", "маркетинг указывает число изделий", lambda: ok(mkt.post(f"/itp/{i.id}/head", data={
+        "title": i.title, "customer": i.customer, "cust_kind": i.cust_kind, "n_products": "1"})))
     ship = login(app, "master")
     step("A:26150", "упаковано", lambda: ok(ship.post(f"/ship/{p.id}/pack")))
     step("A:26150", "отгружено", lambda: ok(ship.post(f"/ship/{p.id}/ship", data={"on": "2026-12-04", "doc_no": "CMR-1"})))
@@ -328,6 +331,9 @@ def test_scenario_b_skips(app, sent, no_auto_release, no_auto_dispatch):
     th, pm = login(app, "th"), login(app, "pm")
     step("B", "главный технолог: WPS не нужен", lambda: ok(th.post(f"/itp/{i.id}/wps-skip")))
     finish_assembly_and_rest(app, u, p, i, "B")
+    mkt = login(app, "mkt")
+    step("B", "маркетинг указывает число изделий", lambda: ok(mkt.post(f"/itp/{i.id}/head", data={
+        "title": i.title, "customer": i.customer, "cust_kind": i.cust_kind, "n_products": "1"})))
     step("B", "РП: упаковка и отгрузка не нужны", lambda: ok(pm.post(f"/itp/{i.id}/ship-skip")))
     _summary("B", p, i)
     assert db.session.get(Itp, i.id).closed_at is not None and not [r for r in REPORT if r[0] == "B"]

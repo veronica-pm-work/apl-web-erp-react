@@ -466,6 +466,9 @@ def run_otk_reminders_if_due() -> None:
         from .stall import run as stall_run
 
         stall_run(now)  # «сторож шагов» (04.12.2026)
+        from .substitute import tick as subst_tick
+
+        subst_tick(now)  # замещения: начать наступившие, закончить истёкшие (04.12.2026)
         wps_reminders(now)  # ITP: заготовка запущена, бригада назначена, а журнала WPS нет — раз в 3 дня
         from .itp import empty_reminders
 

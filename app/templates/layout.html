@@ -65,6 +65,7 @@
     {% endblock %}
     <div class="pg">
       {% block back %}<a class="back-b" id="back-b" href="{{ url_for('main.index') }}" hidden>← Назад</a>{% endblock %}
+      {% if subst_banner %}<div class="flash warning" role="status">Вы замещаете {{ subst_banner.absent.display_name }} до {{ subst_banner.ends_on.strftime('%d.%m.%Y') }} — сейчас у вас его роль и его закладки. Отметки записываются на ваше имя.</div>{% endif %}
       {% with messages = get_flashed_messages(with_categories=true) %}
         {% for category, message in messages %}<div class="flash {{ category }}" role="status">{{ message }}</div>{% endfor %}
       {% endwith %}

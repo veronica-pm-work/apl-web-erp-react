@@ -49,6 +49,9 @@ STEPS = {
                  "NOTIFY_LEAD", "NOTIFY_PM", "Сборка, Дополнительные операции"),
     "ship": ("Все работы сделаны, а «Упаковано» / «Отгружено» не нажато", "мастер", "NOTIFY_MASTER", "NOTIFY_LEAD",
              "Отгрузка"),
+    "count": ("Не указано, сколько изделий в заказе — без этого заказ сам не закроется", "маркетинг / руководитель проекта",
+              "NOTIFY_MARKETING", "NOTIFY_PM", "Заказ → «Ход заказа и данные» → «Данные заказа»"),
+    "more": ("В заказе загружены не все изделия", "технологи", "NOTIFY_TECH", "NOTIFY_TECHHEAD", "Проекты и загрузка"),
 }
 
 Item = namedtuple("Item", "step itp project since what")  # what — детали для письма (позиции, номер)
@@ -82,6 +85,12 @@ def scan(now=None) -> list:
                 out.append(Item("tech_assign", i, None, since, i.number))
             elif not i.links:
                 out.append(Item("route", i, None, since, i.number))
+        if i.links:  # число изделий в заказе знают маркетинг и РП, а не технологи (04.12.2026)
+            n = i.expect.n_products if i.expect is not None else None
+            if n is None:
+                out.append(Item("count", i, None, min(x.linked_at for x in i.links), f"{i.number}: загружено {len(i.links)}"))
+            elif len(i.links) < n:
+                out.append(Item("more", i, None, max(x.linked_at for x in i.links), f"{i.number}: загружено {len(i.links)} из {n}"))
     stats = project_stats()
     qc_codes = set(qc_closing_codes())
     for p in Project.query.all():
@@ -193,6 +202,19 @@ def _present(out, itp, p, qc_codes):
                 rows.append((prev.done_at if prev is not None and prev.done_at else p.launch.launched_at, f"{o.code} {c.code}"))
     if rows:
         out.append(Item("present", itp, p, min(r[0] for r in rows), ", ".join(r[1] for r in rows[:6]) + ("…" if len(rows) > 6 else "")))
+
+
+_CACHE = {"at": None, "n": 0}
+
+
+def stalled_count() -> int:
+    """Сколько шагов уже достигли первого уровня — число у пункта меню «Зависшие» (кэш на минуту: считается на каждой странице)."""
+    now = now_utc()
+    if _CACHE["at"] is None or (now - _CACHE["at"]).total_seconds() > 60:
+        levels = level_days()
+        _CACHE["n"] = sum(1 for it in scan(now) if level_of(_days(it.since, now), levels) > 0)
+        _CACHE["at"] = now
+    return _CACHE["n"]
 
 
 def level_days() -> list:

@@ -98,7 +98,16 @@
       <input type="text" name="order_no" id="order-no" value="{{ order_no }}" maxlength="20" style="width:140px"{% if not itp_pick or not itp_required %} required{% endif %}{% if not itp_required %} readonly{% endif %}></label>
     <label><b>Дробь</b> <input type="text" name="frac" value="{{ frac }}" maxlength="20" style="width:90px" placeholder="01"{% if not itp_required %} readonly{% endif %}></label>
     {% if itp_pick %}<span class="chip s-i">в файле заказ {{ itp_pick.number }}{% if itp_pick.customer %} · {{ itp_pick.customer }}{% endif %}</span>
+    <span class="mu sm">В заказе изделий: {% if itp_pick.expect %}<b>{{ itp_pick.expect.n_products }}</b> (указал маркетинг / РП), уже загружено {{ itp_pick.projects|length }}{% else %}<b>число не указано</b> — спросите у маркетинга или РП; пока его нет, заказ сам не закроется{% endif %}.</span>
     {% else %}<span class="chip s-p">заказа {{ order_no }} в списке нет — при вводе вручную создастся шаблон заказа, дальше — руководитель технологического отдела</span>{% endif %}</div>
+  {% if not itp_pick %}<details class="help-d"><summary>Что будет дальше, если загрузить без карточки заказа</summary>
+    <ul class="mu sm">
+      <li>Создаётся <b>шаблон заказа</b> с этим номером. Маркетингу уйдёт письмо «заполните данные заказа» — сразу, если шаблон создал руководитель отдела, иначе через сутки (пока руководитель технологического отдела не нажал «ITP не нужен»).</li>
+      <li>Заказ считается переданным в технологический отдел от вас. <b>Конструкторы его не видят</b>, пока маркетинг, руководитель проекта или главный технолог не нажмут «Нужна проработка конструктора».</li>
+      <li>Руководителя проекта у заказа нет, поэтому письма «бригада» по цепочке без него не уйдут.</li>
+      <li>Мастер и руководитель производства не увидят изделие, пока вы не нажмёте «Чертежи выданы в производство».</li>
+      <li>Число изделий в заказе укажет маркетинг или руководитель проекта; пока его нет, заказ сам не закроется.</li>
+    </ul></details>{% endif %}
   {% endif %}
   {% if data.components %}
   <div class="cf-row"><label><b>Конструктор</b>

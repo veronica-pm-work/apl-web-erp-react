@@ -2754,3 +2754,66 @@ class AutoClosed(db.Model):
 
     project = db.relationship("Project", backref=db.backref("auto_closed", cascade="all, delete-orphan",
                                                             order_by="AutoClosed.id"))
+
+
+class UserSubstitute(db.Model):
+    """Замещение на время отсутствия (04.12.2026, IT, «Люди и права → Замещение»): заместитель под СВОИМ логином получает
+    роль отсутствующего (role, роль в отделе, подгруппа, закладки, обязанности) на срок starts_on…ends_on включительно;
+    своя роль заместителя сохранена в saved (JSON) и возвращается сама. Отметки пишутся на имя заместителя.
+    state: plan — ещё не началось, active — действует, done — закончено. Новая таблица — db.create_all()."""
+
+    id = db.Column(db.Integer, primary_key=True)
+    absent_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    deputy_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    starts_on = db.Column(db.Date, nullable=False)
+    ends_on = db.Column(db.Date, nullable=False)
+    state = db.Column(db.String(8), default="plan", nullable=False)
+    saved = db.Column(db.Text, default="{}", nullable=False)
+    note = db.Column(db.String(200), default="")
+    created_by_id = db.Column(db.Integer, db.ForeignKey("user.id"))
+    created_at = db.Column(db.DateTime, default=now_utc, nullable=False)
+    ended_at = db.Column(db.DateTime)
+
+    absent = db.relationship("User", foreign_keys=[absent_id])
+    deputy = db.relationship("User", foreign_keys=[deputy_id])
+    created_by = db.relationship("User", foreign_keys=[created_by_id])
+
+
+class OrderExpect(db.Model):
+    """Сколько изделий в заказе (04.12.2026): знает маркетинг / руководитель проекта, не технолог (изделия грузят разные
+    технологи). Заказ закрывается сам, только когда загружено не меньше этого числа и все изделия отгружены или
+    помечены «отгрузка не нужна». Не указано — сам не закрывается. Новая таблица — db.create_all()."""
+
+    itp_id = db.Column(db.Integer, db.ForeignKey("itp.id", ondelete="CASCADE"), primary_key=True)
+    n_products = db.Column(db.Integer, nullable=False)
+    set_by_id = db.Column(db.Integer, db.ForeignKey("user.id"))
+    set_at = db.Column(db.DateTime, default=now_utc, onupdate=now_utc, nullable=False)
+
+    itp = db.relationship("Itp", backref=db.backref("expect", uselist=False, cascade="all, delete-orphan"))
+    set_by = db.relationship("User")
+
+
+class OpCorrection(db.Model):
+    """Правка отметки «сделано» в ведомости (04.12.2026): рабочий после отметки сам количество не меняет — он отправляет
+    запрос мастеру (kind=request) или отмечает брак (defect: списывается сразу, мастер подтверждает или возвращает);
+    fix — автозапись, когда мастер / руководитель уменьшил или снял отметку. state: open — ждёт решения, applied — брак
+    списан, ждёт подтверждения мастера, approved / rejected — решено, auto — автозапись. Новая таблица — db.create_all()."""
+
+    __tablename__ = "op_correction"
+
+    id = db.Column(db.Integer, primary_key=True)
+    op_id = db.Column(db.Integer, db.ForeignKey("component_operation.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = db.Column(db.String(8), nullable=False)
+    qty = db.Column(db.Float)           # request: «должно быть»; defect: сколько штук брак; fix: новое значение
+    old_qty = db.Column(db.Float)       # было на момент действия
+    note = db.Column(db.String(300), default="")
+    state = db.Column(db.String(8), default="open", nullable=False, index=True)
+    by_id = db.Column(db.Integer, db.ForeignKey("user.id"))
+    at = db.Column(db.DateTime, default=now_utc, nullable=False)
+    decided_by_id = db.Column(db.Integer, db.ForeignKey("user.id"))
+    decided_at = db.Column(db.DateTime)
+    decision_note = db.Column(db.String(300), default="")
+
+    op = db.relationship("ComponentOperation", backref=db.backref("corrections", cascade="all, delete-orphan", order_by="OpCorrection.id"))
+    by = db.relationship("User", foreign_keys=[by_id])
+    decided_by = db.relationship("User", foreign_keys=[decided_by_id])

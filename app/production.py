@@ -19,6 +19,7 @@ from openpyxl.utils import get_column_letter
 
 from .extensions import db
 from .fields import can_edit, can_view, custom_fields, display, field_required, values_for
+from . import correct
 from .menu import module_required
 from .models import (ROLE_BLANK, ROLE_WELD, Assignment, Component, ComponentOperation, ComponentOperationMark, Department,
                      OpRecord, Operation, OrderComment, Product, Project, StationArchive, User, WorkOrder)
@@ -608,7 +609,10 @@ def laser_cut(op_id):
         plan = op.qty_plan if op.qty_plan is not None else (op.component.qty or 0)
         if qty < 0 or (plan and qty > plan):
             flash(f"Укажите количество от 0 до {plan:g}.", "danger")
+        elif correct.block(op, qty):  # после «Отметить» рабочий количество сам не уменьшает (04.12.2026)
+            flash(correct.block(op, qty), "danger")
         else:
+            correct.log_fix(op, qty)
             op.qty_fact = qty or None
             op.fact_worker = ""  # отметка пользователя системы, не «из файла»
             op.done_by = current_user if qty else None

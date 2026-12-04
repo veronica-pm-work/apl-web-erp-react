@@ -44,6 +44,7 @@
             {% if mine %}<button class="lc-undo" title="Снять отметку">снять</button>
             {% elif blocked %}<span class="mk-f" title="{% if not c.launched %}Проект ещё не запущен в производство{% else %}Не готовы входящие позиции: {{ miss|join(', ') }}{% endif %}">
               <button class="btn bsm" disabled>Сделано</button></span>
+            <span class="mu sm">{% if not c.launched %}проект ещё не запущен в производство{% else %}ждёт: {{ miss|join(', ') }}{% endif %}</span>
             {% else %}<button class="btn bsm">Сделано</button>{% endif %}
           </form>
           {% elif not mine %}<span class="mu">—</span>{% endif %}

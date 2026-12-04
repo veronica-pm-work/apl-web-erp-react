@@ -41,6 +41,7 @@
 {% set edit_cut, edit_heat = can_edit('laser', 'cut'), can_edit('laser', 'heat') %}
 {% set show_cut, show_heat = can_view('laser', 'cut'), can_view('laser', 'heat') %}
 <div class="crumb"><a href="{{ url_for('prod.laser') }}">Лазерная резка</a> › {{ project.number }}</div>
+{% include "_corr_list.html" %}
 <div class="ord-head"><h1>Лазерная резка · {{ project.number }}</h1>
   <div class="lc-act">
     <a class="btn sec bsm" href="{{ url_for('prod.laser_export', project=project.id) }}">⬇ Excel</a>
@@ -146,7 +147,7 @@
             <input type="number" name="qty" min="0" max="{{ r.plan|qty }}" step="any" value="{{ r.plan|qty if r.state != 'd' else r.cut|qty }}"
                    aria-label="Сколько вырезано {{ r.comp.code }}">
             <button class="btn bsm">Отметить</button>
-          </form>{% endif %}
+          </form>{% if corr_level() == 0 and r.cut %}{% set qd = r.cut %}{% include "_corr_row.html" %}{% endif %}{% endif %}
           <a class="ic-b eye" href="{{ url_for('prod.part_card', comp_id=r.comp.id, back=request.full_path.rstrip('?')) }}" title="Открыть карточку детали" aria-label="Карточка детали {{ r.comp.code }}"></a>
         </div>
       </td>

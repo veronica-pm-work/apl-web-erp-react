@@ -59,6 +59,7 @@ def _last_done(ops):
 def facts(project, stats=None) -> dict:
     """{веха: дата | True (выполнено, дата неизвестна) | None (не выполнено) | "na" (этапа нет в проекте)}."""
     from .blanks import OVERVIEW
+    from .summary import archive_kind
 
     blank_codes = {c for _, _, codes in OVERVIEW for c in codes}
     ops = [o for pr in project.products for c in pr.components for o in c.ops]
@@ -85,11 +86,14 @@ def facts(project, stats=None) -> dict:
         out[key] = None if fin is not None and getattr(fin, key) else "na"
         if out[key] is None and key in done:
             out[key] = done[key]  # «выполнено» — руководитель проекта или мастер
-        elif out[key] is None and project.shipment is not None and project.shipment.shipped_on:
-            out[key] = True  # отгружено — отделка, значит, сделана
+        elif out[key] is None and archive_kind(project) == "ship":
+            out[key] = True  # настояще отгружено — отделка, значит, сделана
     sh = project.shipment
-    if sh is not None and sh.shipped_on:
+    kind = archive_kind(project)
+    if kind == "ship":
         out["ship"] = sh.shipped_on
+    elif kind in ("noship", "auto"):
+        out["ship"] = "na"  # «отгрузка не нужна» / авто-архив: отгрузки не было — фактом отгрузки не считается (04.12.2026)
     elif project.closed is not None:
         out["ship"] = _day(project.closed.closed_at)
     elif stats is not None and stats.completed:

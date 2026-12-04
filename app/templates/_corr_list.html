@@ -1,0 +1,21 @@
+{# Блок «Запросы на исправление» над таблицей части проекта: видят все, решает мастер (level ≥ 1). Нужен: project #}
+{% set cl = corr_open(project) %}
+{% if cl %}
+<div class="tw" style="margin-bottom:10px"><div class="empty" style="text-align:left">
+  <b>Запросы на исправление и брак: {{ cl|length }}</b>
+  {% for c in cl %}
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px">
+    <span>{{ c.op.component.code }} · {{ c.op.code_raw }} — <b>{{ 'брак ' ~ (c.qty|qty) ~ ' шт (уже списан)' if c.kind == 'defect' else 'запрос на исправление' }}</b>
+      · {{ c.by.display_name if c.by else '' }}, {{ c.at|dt }}{% if c.kind == 'request' and c.qty is not none %} · должно быть {{ c.qty|qty }}{% endif %}{% if c.note %} · «{{ c.note }}»{% endif %}</span>
+    {% if corr_level() >= 1 %}
+    <form method="post" action="{{ url_for('corr.decide', cid=c.id) }}" class="mk-f" style="flex-wrap:wrap">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path.rstrip('?') }}">
+      <input type="text" name="note" maxlength="300" placeholder="Причина (при отказе)" aria-label="Причина отказа" style="min-width:170px">
+      <button class="btn bsm" name="decision" value="approve">{{ 'Подтвердить брак' if c.kind == 'defect' else 'Исправить по запросу' }}</button>
+      <button class="btn bsm" name="decision" value="reject" title="{{ 'Вернуть списанные штуки' if c.kind == 'defect' else 'Отказать' }}">{{ 'Не брак — вернуть' if c.kind == 'defect' else 'Отказать' }}</button>
+    </form>
+    {% else %}<span class="mu sm">ждёт решения мастера</span>{% endif %}
+  </div>
+  {% endfor %}
+</div></div>
+{% endif %}

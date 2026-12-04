@@ -161,8 +161,15 @@ def auto_values(itp, project, stats, itp_counts, qdoc):
     st = stats[project.id]
     design = 1.0 if itp.tech_open else (0.5 if itp.member("design") else 0.0)
     sh = project.shipment
-    packed = 1.0 if sh is not None and sh.packed_at else 0.0
-    shipped = 1.0 if sh is not None and sh.shipped_on else 0.0
+    from .summary import archive_kind
+
+    kind = archive_kind(project)
+    packed = 1.0 if sh is not None and sh.packed_at and kind != "auto" else 0.0
+    # отгрузка — последняя работа изделия; считается только НАСТОЯЩАЯ (04.12.2026). «Отгрузка не нужна» — последней работой
+    # становится финальная сборка 1 уровня; авто-архив IT отгрузкой не считается вовсе.
+    shipped = 1.0 if kind == "ship" else 0.0
+    if kind == "noship":
+        packed = shipped = final_assembly(project, st)
     otk = _ratio(_otk_progress(project))
     work = _ratio(st.work)
     # отделка (24.11.2026, прогон 4 заказов — без неё отгруженный заказ оставался 95 %, AMBER): покраска / цинкование
@@ -192,6 +199,21 @@ def auto_values(itp, project, stats, itp_counts, qdoc):
         "docs": qdoc,
         "erection": None,
     }
+
+
+def final_assembly(project, st=None) -> float:
+    """Доля выполнения финальной сборки 1 уровня (СБО позиций верхнего уровня; нет уровней — самой тяжёлой позиции).
+    Нет работ СБО — по готовности всех работ изделия."""
+    comps = [c for pr in project.products for c in pr.components]
+    levels = [c.level for c in comps if c.level]
+    if levels:
+        top = [c for c in comps if c.level == min(levels)]
+    else:
+        top = [max(comps, key=lambda c: c.weight or 0)] if comps else []
+    asm = [o for c in top for o in c.ops if o.code == "СБО"]
+    if asm:
+        return sum(1 for o in asm if o.state == "d") / len(asm)
+    return 1.0 if st is not None and st.work_done else 0.0
 
 
 def product_weight(project) -> float:

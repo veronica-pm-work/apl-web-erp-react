@@ -201,6 +201,7 @@
   {% endfor %}
 </details>
 {% endif %}
+{% if can_order and not itp.expect and routes|length and not itp.closed_at %}<div class="flash warning" role="status">Укажите, сколько изделий в заказе: «Данные заказа» ниже, поле «Сколько изделий в заказе». Без этого числа заказ сам не закроется — технологи его не знают.</div>{% endif %}
 <details class="box bfold wide itp-more-info"><summary><b>Ход заказа и данные</b><span class="mu">договор, руководитель проекта, шаги цепочки, ITP</span></summary>
 <div class="pll-facts itp-facts">
   <span><i>Заказчик</i><b>{{ itp.customer or '—' }}</b></span>
@@ -208,7 +209,7 @@
   <span><i>Поставка по договору</i><b>{{ order.contract_date.strftime('%d.%m.%Y') if order and order.contract_date else '—' }}</b></span>
   <span><i>Отделка (сторонняя)</i><b>{% if itp.finish and (itp.finish.paint or itp.finish.galv) %}{{ 'покраска' if itp.finish.paint }}{{ ' + ' if itp.finish.paint and itp.finish.galv }}{{ 'цинкование' if itp.finish.galv }}{% else %}нет{% endif %}</b></span>
   <span><i>Руководитель проекта</i><b>{{ itp.member('pm').user.display_name if itp.member('pm') else '—' }}</b></span>
-  <span><i>Изделий</i><b>{{ routes|length }}</b></span>
+  <span><i>Изделий в заказе</i><b>{{ routes|length }} загружено{% if itp.expect %} из {{ itp.expect.n_products }}{% else %} · общее число не указано{% endif %}</b></span>
   {% if prog %}<span><i>Progress report</i><b>{{ '%.0f'|format(prog.t_act * 100) }}% · {{ prog.status }}</b></span>{% endif %}
 </div>
 <ol class="sh-steps itp-steps">
@@ -232,6 +233,7 @@
     <label class="pll-q"><span class="pll-lb">№ PO заказчика</span><input type="text" name="po" value="{{ order.po if order else '' }}" maxlength="80"></label>
     <label class="pll-q"><span class="pll-lb">№ договора</span><input type="text" name="contract_no" value="{{ order.contract_no if order else '' }}" maxlength="80"></label>
     <label class="pll-q"><span class="pll-lb">Поставка по договору</span><input type="date" name="contract_date" value="{{ order.contract_date.isoformat() if order and order.contract_date else '' }}"></label>
+    <label class="pll-q"><span class="pll-lb">Сколько изделий в заказе <span class="mu">— без этого числа заказ сам не закроется; технологи его не знают</span></span><input type="number" name="n_products" min="1" max="99" value="{{ itp.expect.n_products if itp.expect else '' }}" style="width:90px" placeholder="например 12"></label>
     <label class="pll-q"><span class="pll-lb">Лист Progress report</span><select name="cust_kind">{% for k, t in customers %}<option value="{{ k }}"{{ ' selected' if itp.cust_kind == k }}>{{ t }}</option>{% endfor %}</select></label>
     <input type="hidden" name="finish_form" value="1">
     <label class="pll-q"><span class="pll-lb">Покраска по договору <span class="mu">— сторонняя</span></span><select name="paint"><option value="0">нет</option><option value="1"{{ ' selected' if itp.finish and itp.finish.paint }}>да</option></select></label>

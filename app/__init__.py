@@ -90,6 +90,12 @@ def create_app(overrides: dict | None = None) -> Flask:
     from . import otk_skip
 
     app.register_blueprint(otk_skip.bp)  # «Приёмка ОТК не нужна» у изделия (25.11.2026)
+    from . import substitute
+
+    from . import correct
+    app.register_blueprint(correct.bp)  # запросы на исправление и брак в ведомостях (04.12.2026)
+    app.register_blueprint(substitute.bp)  # «Замещение» на время отсутствия (IT, 04.12.2026)
+    app.context_processor(substitute.banner_context)  # полоса «Вы замещаете …» у заместителя
 
     # Фильтры и данные для шаблонов
     app.jinja_env.filters["dt"] = timeutil.fmt
@@ -101,6 +107,7 @@ def create_app(overrides: dict | None = None) -> Flask:
     from .order import order_base, order_link
 
     app.jinja_env.globals.update(order_base=order_base, order_link=order_link)
+    app.jinja_env.globals.update(corr_level=correct.level, corr_open=correct.open_for)
     from .fields import can_edit, can_view, display, field_mode
     from .menu import menu_context
 
@@ -108,7 +115,7 @@ def create_app(overrides: dict | None = None) -> Flask:
     # шаблоны модулей: права текущего пользователя на колонки — в шаблонах страниц
     app.jinja_env.globals.update(field_mode=field_mode, can_edit=can_edit, can_view=can_view, field_display=display)
 
-    for code, text in ((403, "Недостаточно прав для этого действия."), (404, "Страница не найдена."),
+    for code, text in ((403, "У вас нет права на это действие. Если оно нужно вам по работе — скажите руководителю или в IT: доступ открывается в «Права доступа» (меню — раздел IT). Вернитесь назад или на стартовую страницу."), (404, "Страница не найдена."),
                        (413, f"Файлы слишком большие за один раз (максимум {app.config['MAX_CONTENT_LENGTH'] // (1024 * 1024)} МБ) "
                              "— загрузите по частям.")):
         app.register_error_handler(
@@ -235,6 +242,7 @@ def create_app(overrides: dict | None = None) -> Flask:
         from .autoarch import tick as autoarch_tick
 
         n_aa = autoarch_tick()  # автоархивирование запущенных проектов (25.11.2026)
+        substitute.tick()  # замещения: начать наступившие, закончить истёкшие (04.12.2026)
         click.echo(f"Писем: {len(res)} (отправлено: {sum(1 for n in res if n.status == 'sent')}); "
                    f"автоархивирование: закрыто действий {n_aa}")
 

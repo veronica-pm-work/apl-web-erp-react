@@ -139,7 +139,7 @@ def test_shipping_photo_and_lead_estimate(app, sent):
     st = login(app, "store")
     assert "Отгрузка" in st.get("/ship").data.decode()
     st.post(f"/ship/{p.id}/pack")
-    st.post(f"/ship/{p.id}/ship", data={"on": "2026-11-30", "doc_no": "CMR 123"})
+    st.post(f"/ship/{p.id}/ship", data={"on": "2026-11-30", "doc_no": "CMR 123", "reason": "тест: отгрузка при открытых работах"})
     sh = db.session.get(ProjectShipment, p.id)
     assert sh.packed_at and sh.shipped_on == date(2026, 11, 30) and sh.doc_no == "CMR 123"
     assert facts(p)["ship"] == date(2026, 11, 30)

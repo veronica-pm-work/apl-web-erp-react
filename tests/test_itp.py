@@ -688,7 +688,10 @@ def test_product_team_qc_lock_reminders_close(app, sent, no_auto_release):
     it = json.loads(i.data)["sections"][3]["items"][0]
     assert it["st"] == "NCR" and it["by_name"] == "qc1"  # qc2 не смог исправить
     assert "NCR по ITP" in login(app, "qc1").get("/otk/journal").data.decode()
-    # все изделия отгружены — заказ в архив сам
+    # все изделия отгружены И число изделий указано маркетингом / РП (04.12.2026) — заказ в архив сам
+    from app.models import OrderExpect
+
+    db.session.add(OrderExpect(itp_id=i.id, n_products=1))
     p.shipment = ProjectShipment(shipped_on=now_utc().date())
     db.session.commit()
     assert auto_close_orders() == 1
