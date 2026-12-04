@@ -26,8 +26,8 @@ from .fields import (CARD_COLUMNS, CARD_NUMBERS, CARD_READONLY, TEMPLATE_MODULES
                      drop_values, field_required, normalize, values_for)
 from .menu import can, can_export, module_required, visible_modules
 from .summary import Stats, grouped, project_stats
-from .models import (ROLE_IT, ROLE_MARKETING, ROLE_TECHHEAD, ROLE_DESIGN, ROLE_PM, ROLE_QC, ROLE_STORE, ROLE_TECH, ROLE_WELD, Assignment, CustomField,
-                     CustomValue, Department, ImportDraft, Notification, Operation, Part, PartOrder,
+from .models import (ROLE_IT, ROLE_MARKETING, ROLE_TECHHEAD, ROLE_DESIGN, ROLE_PM, ROLE_QC, ROLE_STORE, ROLE_TECH, ROLE_WELD, Assignment, Component,
+                     ComponentOperation, CustomField, CustomValue, OtkEntry, Department, ImportDraft, Notification, Operation, Part, PartOrder,
                      PartSheet,
                      Product,
                      ProductDesigner,
@@ -874,7 +874,15 @@ def _ndt_note(p):
 def project(project_id):
     if not any(can(current_user, m) for m in CARD_MODULES):
         abort(403)
-    p = db.get_or_404(Project, project_id)
+    from sqlalchemy.orm import selectinload
+
+    # одной выборкой: изделия → позиции → работы (плавки, отметки) и журнал предъявления; раньше страница на 350 позиций
+    # делала ~1700 запросов (на каждую позицию свои) и открывалась секундами (05.12.2026)
+    p = (Project.query.options(selectinload(Project.products).selectinload(Product.components).options(
+        selectinload(Component.ops).options(selectinload(ComponentOperation.record), selectinload(ComponentOperation.marks)),
+        selectinload(Component.otk_entry).selectinload(OtkEntry.checks))).filter_by(id=project_id).first())
+    if p is None:
+        abort(404)
     role = current_user.role
     # Таблица изделия (вид «Маршрут по компонентам») — тем, кто видит «Сводную по проектам»;
     # колонки и право их менять — по «Шаблону модуля» sum (IT → «Шаблоны модулей»)

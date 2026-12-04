@@ -24,6 +24,7 @@ import uuid
 
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, send_file, url_for
 from flask_login import current_user
+from sqlalchemy.orm import joinedload, selectinload
 
 from .extensions import db
 from .fields import can_edit, can_view, custom_fields, field_required, values_for
@@ -175,7 +176,9 @@ def sync_journal() -> None:
     Вид пропал из маршрута и по проверке ничего не отмечено — проверка убирается; пустое предъявление — тоже."""
     codes = set(qsp_codes())
     need = _route_codes_by_component(codes)
-    entries = {e.component_id: e for e in OtkEntry.query.all()}
+    # проверки и попытки — одной выборкой (раньше по запросу на каждое предъявление: сверка шла на каждый заход в проект)
+    entries = {e.component_id: e for e in OtkEntry.query.options(
+        selectinload(OtkEntry.checks).selectinload(OtkCheck.attempts)).all()}
     changed = False
     done_ids = None  # завершённые части проектов (архив) — считаются, только если появилась новая проверка
     for cid, cset in need.items():
@@ -297,7 +300,8 @@ def _sync_sk_vik(entries: dict) -> bool:
     if rule is None or rule.level != "weld":
         return False
     changed = False
-    ops = (ComponentOperation.query.filter(ComponentOperation.code == "СК").all())
+    ops = (ComponentOperation.query.filter(ComponentOperation.code == "СК")
+           .options(joinedload(ComponentOperation.component).joinedload(Component.product).joinedload(Product.project)).all())
     by_comp = {}
     for o in ops:
         by_comp.setdefault(o.component_id, []).append(o)
