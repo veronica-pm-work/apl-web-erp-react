@@ -128,6 +128,10 @@ def ship(project_id):
     from .itp import auto_close_orders
 
     closed = auto_close_orders()  # все изделия заказа отгружены — заказ в архив сразу (решение владельца 24.11.2026)
+    left = [f"{o.code} {c.code}" for pr in p.products for c in pr.components for o in c.ops if o.state != "d"]
+    if left:  # отгрузка закрывает изделие, но незакрытые работы остаются в данных — предупреждаем (04.12.2026)
+        flash(f"{p.number}: отгружено, но не закрыты работы ({len(left)}): " + ", ".join(left[:8]) + ("…" if len(left) > 8 else "")
+              + ". Закройте их или сообщите технологу.", "warning")
     flash(f"{p.number}: отгружено {d.strftime('%d.%m.%Y')}" + (f", документ {sh.doc_no}" if sh.doc_no else "")
           + " — изделие в «Архиве проектов»." + (" Заказ отгружен полностью и закрыт (в архиве)." if closed else ""),
           "success")

@@ -522,6 +522,37 @@ def can_manage(itp, right="edit") -> bool:
     return m.user_id == current_user.id if m is not None else itp.created_by_id == current_user.id
 
 
+def order_closed(project) -> bool:
+    """Заказ части проекта закрыт (в архиве): отметки работ в нём не принимаются, пока IT или РП не вернут заказ в работу."""
+    link = getattr(project, "itp_link", None)
+    return link is not None and link.itp.closed_at is not None
+
+
+CLOSED_MSG = "Заказ закрыт (в архиве) — отметки не принимаются. Вернуть заказ в работу может IT или руководитель проекта."
+
+
+def can_close(itp) -> bool:
+    """«Закрыть заказ» кнопкой — экстренный случай (04.12.2026): право itp.close (по умолчанию IT / суперпользователь)."""
+    return can_edit("itp", "close")
+
+
+def can_reopen(itp) -> bool:
+    """«Вернуть в работу»: право itp.reopen (по умолчанию IT и РП); РП — только свой заказ."""
+    if not can_edit("itp", "reopen"):
+        return False
+    return current_user.role != ROLE_PM or can_manage(itp, "edit")
+
+
+def open_works(itp) -> list:
+    """Не выполненные работы изделий заказа: «СБО S-1» (для предупреждения при закрытии / отгрузке)."""
+    out = []
+    for p in itp.projects:
+        for pr in p.products:
+            for c in pr.components:
+                out += [f"{o.code} {c.code}" for o in c.ops if o.state != "d"]
+    return out
+
+
 def can_edit_order(itp) -> bool:
     """Данные заказа (заказчик, PO, договор, поставка): маркетинг / свой РП; у шаблона заказа, созданного при загрузке
     маршрутки без заказа, — ещё и руководитель технологического отдела (исключительный случай, решение владельца)."""
@@ -1543,6 +1574,7 @@ def view(itp_id):
         attachable=[p for p in Project.query.order_by(Project.number).all() if p.products and (
             p.itp_link is None or p.itp_link.itp.empty is not None) and (p.itp_link is None or p.itp_link.itp_id != i.id)]
         if tab == "routes" and current_user.role in (ROLE_MARKETING, ROLE_PM, ROLE_TECHHEAD) else [],
+        can_close=can_close(i), can_reopen=can_reopen(i), open_works=open_works(i),
         can_compose=can_manage(i, "edit"), can_fill=can_manage(i, "fill") or can_edit("itp", "fill_qc"),
         can_hand=can_manage(i, "hand"), me=current_user.id, can_design_toggle=can_toggle_design(i),
         unshipped=[p.number for p in i.projects if not (p.shipment is not None and p.shipment.shipped_on)],
@@ -2036,7 +2068,10 @@ def brigade(itp_id, project_id):
 @module_required("itp")
 def close(itp_id):
     i = _get_visible(itp_id)
-    if not can_manage(i, "edit"):
+    if request.form.get("undo"):
+        if not can_reopen(i):
+            abort(403)
+    elif not can_close(i):
         abort(403)
     from .models import ProjectClosed
 
@@ -2053,6 +2088,12 @@ def close(itp_id):
         return redirect(url_for("itp.view", itp_id=i.id))
     # решение владельца 24.11.2026: в архив — после отгрузки или кнопкой «Закрыть» с сообщением; неотгруженные
     # изделия заказа уходят в «Архив проектов» с пометкой, кто закрыл
+    reason = " ".join((request.form.get("reason") or "").split())[:200]
+    if not reason:  # экстренная кнопка: причина обязательна, пишется в архив рядом с именем
+        flash(f"Заказ {i.number}: укажите причину закрытия кнопкой (записывается в «Архив проектов»).", "danger")
+        return redirect(url_for("itp.view", itp_id=i.id))
+    left = open_works(i)
+    note = f"{note} ({reason})" + (f"; не закрыты работы: {', '.join(left[:12])}" + ("…" if len(left) > 12 else "") if left else "")
     i.closed_at = now_utc()
     unshipped = [p for p in i.projects if not (p.shipment is not None and p.shipment.shipped_on)]
     for p in unshipped:

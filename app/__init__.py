@@ -50,7 +50,7 @@ def create_app(overrides: dict | None = None) -> Flask:
     login_manager.init_app(app)
     csrf.init_app(app)
 
-    from . import admin, analytics, auth, blanks, bom, calc, charts, order, workspace, extra, itp, loadplan, logist, materials, ndt, otk, planning, production, progress, shipping, views, wps
+    from . import admin, analytics, auth, blanks, bom, calc, charts, order, workspace, extra, itp, loadplan, logist, materials, ndt, otk, planning, production, progress, shipping, stall, views, wps
 
     app.register_blueprint(auth.bp)
     app.register_blueprint(views.bp)
@@ -62,6 +62,7 @@ def create_app(overrides: dict | None = None) -> Flask:
     app.register_blueprint(ndt.bp)  # NDT — карта неразрушающего контроля
     app.register_blueprint(extra.bp)  # «Дополнительные операции» (работы без своей ведомости)
     app.register_blueprint(materials.bp)  # «Итоги по материалам» к части проекта
+    app.register_blueprint(stall.bp)  # «Зависшие»: шаги цепочки, которые никто не сделал (04.12.2026)
     app.register_blueprint(planning.bp)  # «Плановые даты» этапов (руководитель проекта, маркетинг)
     app.register_blueprint(loadplan.bp)  # «Нормы и загрузка» (координатор производства, маркетинг)
     app.register_blueprint(shipping.bp)  # «Отгрузка» (склад, мастер)
@@ -226,6 +227,9 @@ def create_app(overrides: dict | None = None) -> Flask:
         from .itp import auto_close_orders, pm_reminders, release_reminders, svar_reminders
 
         res += svar_reminders() + pm_reminders() + release_reminders()
+        from .stall import run as stall_run
+
+        res += stall_run()  # «сторож шагов»: ответственный → его руководитель → руководитель производства и РП
         auto_close_orders()
         task_reminders()
         from .autoarch import tick as autoarch_tick

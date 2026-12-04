@@ -26,6 +26,16 @@ def _upload(app, who, number, designer_id=""):
     return Project.query.filter_by(number=number).one()
 
 
+def _super_it(name):
+    """IT-суперпользователь (04.12.2026: «Закрыть заказ» — только IT / суперпользователь; обычному IT нужно ещё включить модуль)."""
+    from app.models import ROLE_IT, UserDuty
+    u = _user(name, ROLE_IT)
+    db.session.add(UserDuty(user_id=u.id, duty="super"))
+    db.session.commit()
+    return u
+
+
+
 def test_tech_links_without_handoff_no_designer(app, sent, no_auto_release):
     u = _setup(app)
     mkt = login(app, "mkt")
@@ -463,12 +473,22 @@ def test_owner_decisions_coop_unknown_archive(app, sent, no_auto_release):
     assert not project_stats()[p.id].completed
     i = db.session.get(Project, p.id).itp_link.itp
     mkt = login(app, "mkt")
-    assert "Не отгружены: 26114/01" in mkt.get(f"/itp/{i.id}").data.decode()
-    mkt.post(f"/itp/{i.id}/close")
+    itu_u = _super_it("it9")
+    itu = login(app, "it9")  # 04.12.2026: «Закрыть заказ» — экстренная кнопка, по умолчанию только IT / суперпользователь
+    assert "закрыть заказ" not in mkt.get(f"/itp/{i.id}").data.decode()
+    assert mkt.post(f"/itp/{i.id}/close", data={"reason": "x"}).status_code == 403
+    page = itu.get(f"/itp/{i.id}").data.decode()
+    assert "Не отгружены: 26114/01" in page and "Не закрыты работы" in page
+    itu.post(f"/itp/{i.id}/close")  # без причины — не закрывает
+    db.session.expire_all()
+    assert db.session.get(Project, p.id).closed is None
+    itu.post(f"/itp/{i.id}/close", data={"reason": "заказчик отказался"})
     db.session.expire_all()
     pp = db.session.get(Project, p.id)
     assert pp.closed is not None and "без отгрузки" in pp.closed.note and project_stats()[p.id].completed
-    mkt.post(f"/itp/{i.id}/close", data={"undo": "1"})
+    assert "заказчик отказался" in pp.closed.note and "не закрыты работы" in pp.closed.note
+    assert mkt.post(f"/itp/{i.id}/close", data={"undo": "1"}).status_code == 403  # маркетинг вернуть не может
+    itu.post(f"/itp/{i.id}/close", data={"undo": "1"})  # IT / суперпользователь — может (РП своего заказа — см. test_e2e_lifecycle, сценарий E)
     db.session.expire_all()
     assert db.session.get(Project, p.id).closed is None and not project_stats()[p.id].completed
     # «Отгружено» — изделие в архиве, заказ закрыт сам
@@ -576,11 +596,12 @@ def test_risks_of_closed_order_not_open(app, sent, no_auto_release):
     pm = login(app, "pm")
     page = pm.get(f"/ws/risks?order={i.id}&v=list").data.decode()  # 25.11.2026: по умолчанию — доска
     assert "заказ 26777" in page
-    mkt.post(f"/itp/{i.id}/close")
+    _super_it("it9")
+    login(app, "it9").post(f"/itp/{i.id}/close", data={"reason": "тест"})
     page = pm.get(f"/ws/risks?order={i.id}&v=list").data.decode()
     assert "заказ 26777" not in page                               # в «открытых» нет
     assert "заказ 26777" in pm.get(f"/ws/risks?order={i.id}&f=closed&v=list").data.decode()
-    mkt.post(f"/itp/{i.id}/close", data={"undo": "1"})
+    login(app, "it9").post(f"/itp/{i.id}/close", data={"undo": "1"})
     assert "заказ 26777" in pm.get(f"/ws/risks?order={i.id}&v=list").data.decode()
 
 def test_done_visible_months_and_register_archive(app, sent):

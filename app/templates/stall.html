@@ -1,0 +1,28 @@
+{% extends "layout.html" %}
+{# «Зависшие» (04.12.2026): шаги цепочки, которые готовы к выполнению, но никто их не сделал. Сроки — «Почта уведомлений». #}
+{% block title %}Зависшие · APL Production{% endblock %}
+{% block content %}
+<div class="ord-head"><h1>Зависшие шаги</h1>
+  <span class="mu">напоминание: {{ levels[0] }} дн. — ответственному, {{ levels[1] }} дн. — и его руководителю, {{ levels[2] }} дн. — руководителю производства и РП</span></div>
+{% if not rows %}<section class="ocard"><p class="mu" style="margin:0">Зависших шагов нет — всё, что готово к выполнению, сделано вовремя.</p></section>{% endif %}
+{% for r in rows %}{% set it = r.it %}
+<section class="ocard {{ 'st-late' if r.level >= 3 else 'st-act' }}">
+  <div class="ocard-top">
+    <div class="ocard-name"><b>{{ r.title }}</b>
+      <span class="mu">{% if it.itp %}заказ {{ it.itp.number }}{% endif %}{% if it.project %} · часть проекта {{ it.project.number }}{% endif %}{% if it.what %} · {{ it.what }}{% endif %}</span></div>
+    <div><b>{{ r.days }} дн.</b> <span class="mu">уровень {{ r.level }}</span></div>
+  </div>
+  <div class="mu">Должен сделать: {{ r.who }} · где: {{ r.where }}</div>
+  <div style="margin-top:6px">
+    {% if it.itp %}<a class="btn sec" href="{{ url_for('itp.view', itp_id=it.itp.id) }}">Открыть заказ</a>{% endif %}
+    {% if it.project %}<a class="btn sec" href="{{ url_for('main.project', project_id=it.project.id) }}">Открыть проект</a>{% endif %}
+    <form method="post" action="{{ url_for('stall.remind_now') }}" class="inl">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="step" value="{{ it.step }}">
+      {% if it.project %}<input type="hidden" name="project" value="{{ it.project.id }}">{% elif it.itp %}<input type="hidden" name="itp" value="{{ it.itp.id }}">{% endif %}
+      <button class="btn sec">Напомнить сейчас</button>
+    </form>
+  </div>
+</section>
+{% endfor %}
+{% endblock %}

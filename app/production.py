@@ -590,6 +590,11 @@ def laser_cut(op_id):
     op, ok = _laser_op_or_403(op_id)
     pid = op.component.product.project_id
     from .blanks import locked_by, locked_flash
+    from .itp import CLOSED_MSG, order_closed
+
+    if ok and order_closed(op.component.product.project):
+        flash(CLOSED_MSG, "danger")
+        ok = False
 
     who = locked_by(op, current_user)  # отметку занял другой рабочий — менять может он или мастер
     if ok and who is not None:
@@ -1202,8 +1207,11 @@ def assembly_mark(op_id):
     cop = db.get_or_404(ComponentOperation, op_id)
     project = cop.component.product.project
     fitter = current_user.role == FITTER_ROLE
-    from .itp import brigade_may_see
+    from .itp import CLOSED_MSG, brigade_may_see, order_closed
 
+    if order_closed(project):
+        flash(CLOSED_MSG, "danger")
+        return redirect(url_for("prod.assembly", _anchor=f"p-{project.id}"))
     if cop.code != "СБО" or (fitter and (not Assignment.query.filter_by(project_id=project.id,
                                                                         user_id=current_user.id).first()
                                          or not brigade_may_see(project))):

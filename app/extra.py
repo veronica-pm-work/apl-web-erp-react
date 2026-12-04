@@ -98,6 +98,10 @@ def may_mark(user, op, depts=None, brigade=None) -> bool:
     """Может ли пользователь отметить работу: право «Изменяет», его отдел указан у работы; слесарь — свой проект."""
     if not can_edit("extra", "done", user):
         return False
+    from .itp import order_closed
+
+    if order_closed(op.component.product.project):  # заказ закрыт — отметок нет (04.12.2026)
+        return False
     codes = work_depts(op.code, depts)
     if user.role not in codes:
         return False

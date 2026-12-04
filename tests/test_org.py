@@ -46,7 +46,7 @@ def test_seed_structure(app):
     blank = {a.module for a in ModuleAccess.query.filter_by(dept_code=ROLE_BLANK)}
     head = {a.module for a in ModuleAccess.query.filter_by(dept_code="blank_head")}
     # + «Нормы и загрузка» (нормы участка); 23.11.2026 — + ITP и «Логистика деталей» (мастер даёт задания логисту)
-    assert blank and head - blank == {"load", "itp", "logist", "dkb"}  # 24.11.2026 — + «Канбан отдела» and blank <= head
+    assert blank and head - blank == {"load", "itp", "logist", "dkb", "stall"}  # 04.12.2026 — + «Зависшие» (мастер); 24.11.2026 — + «Канбан отдела» and blank <= head
     sgs = {s.name: {m.module for m in s.modules} for s in Subgroup.query.filter_by(dept_code=ROLE_BLANK)}
     assert sgs["Лазерная резка листовая"] == {"laser"} and sgs["Лазерная резка трубная"] == {"tube"}
     assert sgs["Механика"] == {"mach"} and sgs["Плазменная резка"] == {"plasma"}

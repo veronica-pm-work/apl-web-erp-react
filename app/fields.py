@@ -106,7 +106,9 @@ TEMPLATE_MODULES = {
                         ("team_tech", "Назначать технолога (главный технолог)"),
                         ("team_svar", "Записать себя инженером по сварке"),
                         ("team_svar_any", "Снимать любого инженера по сварке (руководитель сварочного отдела)"),
-                        ("wps_any", "«Журнал WPS готов» за инженера по сварке")]},
+                        ("wps_any", "«Журнал WPS готов» за инженера по сварке"),
+                        ("close", "Кнопка «Закрыть заказ» (экстренный случай — в обычной работе заказ уходит в архив сам)"),
+                        ("reopen", "Кнопка «Вернуть заказ в работу»")]},
     "bom": {"t": "Загрузка проекта BOM", "row": "часть проекта", "entity": Project, "blocks": True,
             "builtin": [("upload", "Загружать BOM и «Отправить в технологический отдел» (конструктор, РП)"),
                         ("tech", "Назначать технолога BOM (главный технолог)"),
@@ -209,6 +211,8 @@ DEFAULT_ACCESS[("itp", "team_tech")] = {ROLE_TECHHEAD: "edit"}
 DEFAULT_ACCESS[("itp", "team_svar")] = {ROLE_SVAR: "edit", "svar_head": "edit"}
 DEFAULT_ACCESS[("itp", "team_svar_any")] = {"svar_head": "edit"}
 DEFAULT_ACCESS[("itp", "wps_any")] = {"svar_head": "edit"}
+DEFAULT_ACCESS[("itp", "close")] = {ROLE_IT: "edit"}  # 04.12.2026: «Закрыть заказ» — только IT / суперпользователь (настраивается)
+DEFAULT_ACCESS[("itp", "reopen")] = {ROLE_IT: "edit", ROLE_PM: "edit"}  # вернуть в работу — ещё и РП
 DEFAULT_ACCESS[("bom", "upload")] = {ROLE_DESIGN: "edit", "design_head": "edit", ROLE_PM: "edit", ROLE_TECH: "edit",
                                      ROLE_TECHHEAD: "edit"}  # технологи — с 24.11.2026 (кнопка «Показать»)
 DEFAULT_ACCESS[("bom", "tech")] = {ROLE_TECHHEAD: "edit"}

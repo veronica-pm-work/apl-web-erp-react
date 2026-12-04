@@ -395,6 +395,11 @@ def station_done(sid, op_id):
     st, op = _op_for(sid, op_id)
     if not can_edit(sid, "cut"):
         abort(403)
+    from .itp import CLOSED_MSG, order_closed
+
+    if order_closed(op.component.product.project):  # заказ закрыт — отметок нет (04.12.2026)
+        flash(CLOSED_MSG, "danger")
+        return _back(sid, op)
     who = locked_by(op, current_user)
     if who is not None:
         locked_flash(op, who)

@@ -238,16 +238,21 @@
     <label class="pll-q"><span class="pll-lb">Горячее цинкование</span><select name="galv"><option value="0">нет</option><option value="1"{{ ' selected' if itp.finish and itp.finish.galv }}>да</option></select></label>
     <button class="btn">Сохранить</button>
   </form>
-  {% if can_compose %}<form method="post" action="{{ url_for('itp.close', itp_id=itp.id) }}" class="inl" style="margin-top:8px">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    {% if itp.closed_at %}<input type="hidden" name="undo" value="1"><button class="lc-undo">вернуть заказ в работу</button>
-    {% else %}<button class="lc-undo" onclick="return confirm('{{ ('Закрыть заказ ' ~ itp.number ~ ' кнопкой? Не отгружены: ' ~ unshipped|join(', ') ~ ' — они уйдут в архив без отметки «Отгружено», с пометкой, кто закрыл.') if unshipped else ('Закрыть заказ ' ~ itp.number ~ ' (в архив)? Все изделия отгружены.') }}')">закрыть заказ (в архив)</button>{% endif %}
-  </form>{% endif %}
+
   {% if can_delete %}<form method="post" action="{{ url_for('itp.delete', itp_id=itp.id) }}" class="inl" style="margin-left:14px"
         onsubmit="return confirm('Удалить заказ {{ itp.number }}? ITP, команда и письма удалятся. Маршрутные карты и BOM ({{ routes|length }}) сохранятся и будут привязаны к заказу с тем же номером или к новому пустому заказу.')">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="lc-undo">удалить заказ (создан ошибочно)</button></form>{% endif %}
 </details>
 {% endif %}
+{% if (itp.closed_at and can_reopen) or (not itp.closed_at and can_close) %}<details class="box bfold wide"><summary><b>Закрытие заказа</b><span class="mu">экстренный случай — в обычной работе заказ уходит в архив сам</span></summary>
+<form method="post" action="{{ url_for('itp.close', itp_id=itp.id) }}" class="inl" style="margin-top:8px">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if itp.closed_at %}<input type="hidden" name="undo" value="1"><button class="lc-undo">вернуть заказ в работу</button>
+    {% else %}{% if open_works %}<div class="mu" style="margin-bottom:6px"><b>Не закрыты работы ({{ open_works|length }}):</b> {{ open_works[:12]|join(', ') }}{{ '…' if open_works|length > 12 }}</div>{% endif %}
+    {% if unshipped %}<div class="mu" style="margin-bottom:6px">Не отгружены: {{ unshipped|join(', ') }} — уйдут в архив без отметки «Отгружено».</div>{% endif %}
+    <input name="reason" required maxlength="200" placeholder="Причина (экстренное закрытие)" style="min-width:260px"> <button class="lc-undo" onclick="return confirm('Закрыть заказ {{ itp.number }} кнопкой? Это экстренный случай.')">закрыть заказ</button>{% endif %}
+  </form>
+</details>{% endif %}
 
 {% elif tab == 'team' %}
 {# ---------------- команда ---------------- #}
