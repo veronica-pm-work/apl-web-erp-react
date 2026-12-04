@@ -14,8 +14,8 @@
 
 {% if not project %}
 <div class="ord-head"><h1>Журнал WPS</h1><span class="mu">один журнал на изделие — «List of used WPS's» по швам NDT</span>
-  <div class="seg small"><a class="fl{{ ' on' if not show_done }}" href="{{ url_for('wps.index') }}">В работе</a>
-    <a class="fl{{ ' on' if show_done }}" href="{{ url_for('wps.index', done=1) }}">И завершённые ({{ n_done }})</a></div></div>
+  <div class="seg small"><a class="fl{{ ' on' if not show_done }}" href="{{ url_for('wps.index') }}">Действующие</a>
+    <a class="fl{{ ' on' if show_done }}" href="{{ url_for('wps.index', done=1) }}">Архив ({{ n_done }})</a></div></div>
 {% set n_ready = rows|selectattr('ready')|list|length %}{% set n_need = rows|selectattr('need')|list|length %}
 <div class="stat-pills">
   <span class="sp-i"><b>{{ rows|length }}</b> маршрутных карт</span>
@@ -36,8 +36,8 @@
       {% if r.welds %}<span class="mu sm">швов: {{ r.welds }}</span>{% endif %}
     </div>
     <div class="ndt-act">
-      <a class="btn{{ ' sec' if r.has }} bsm" href="{{ url_for('wps.view', project_id=p.id) }}">{{ 'Открыть' if r.has or not can_upload else 'Заполнить журнал' }}</a>
-      {% if r.can_ready and r.has %}{{ ready_btn(p, r.itp) }}{% endif %}
+      <a class="btn{{ ' sec' if r.has or show_done }} bsm" href="{{ url_for('wps.view', project_id=p.id) }}">{{ 'Открыть' if r.has or not can_upload else 'Заполнить журнал' }}</a>
+      {% if r.can_ready and r.has and not show_done %}{{ ready_btn(p, r.itp) }}{% endif %}
     </div>
   </div>
 </section>

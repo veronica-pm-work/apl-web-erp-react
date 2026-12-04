@@ -12,7 +12,22 @@
     var t = root.getAttribute("data-theme");
     return t ? t === "dark" : (window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
   }
+  // «← Назад» (замечание владельца 04.12.2026): на страницах второго уровня — возврат туда, откуда пришли, с тем же
+  // фильтром (history.back сохраняет адрес прежней страницы целиком). На страницах из меню слева кнопки нет.
+  function backButton() {
+    var b = document.getElementById("back-b");
+    if (!b || !document.referrer) return;
+    var ref; try { ref = new URL(document.referrer); } catch (e) { return; }
+    if (ref.origin !== location.origin || ref.pathname + ref.search === location.pathname + location.search) return;
+    var top = Array.prototype.some.call(document.querySelectorAll("#side a.it"), function (a) {
+      try { return new URL(a.href).pathname === location.pathname; } catch (e) { return false; }
+    });
+    if (top && !location.search) return;
+    b.hidden = false;
+    b.onclick = function (e) { e.preventDefault(); history.back(); };
+  }
   function ready() {
+    backButton();
     var top = document.querySelector(".top");
     var sp = top && top.querySelector(".sp");
     if (top && sp) {

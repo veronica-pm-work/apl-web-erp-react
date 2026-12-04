@@ -11,8 +11,8 @@
 <div class="ord-head">
   <h1>NDT — контроль швов</h1>
   <div class="seg small">
-    <a class="fl{{ ' on' if not show_done }}" href="{{ url_for('ndt.index') }}">В работе</a>
-    <a class="fl{{ ' on' if show_done }}" href="{{ url_for('ndt.index', done=1) }}">И завершённые</a>
+    <a class="fl{{ ' on' if not show_done }}" href="{{ url_for('ndt.index') }}">Действующие</a>
+    <a class="fl{{ ' on' if show_done }}" href="{{ url_for('ndt.index', done=1) }}">Архив</a>
   </div>
 </div>
 {% if rows %}

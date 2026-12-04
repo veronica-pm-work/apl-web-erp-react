@@ -28,8 +28,8 @@
     <div class="gt-row gt-scale">
       <div class="gt-lab"></div>
       <div class="gt-track">
-        {% for m in g.months %}<span class="gt-mon" style="left:{{ m.x }}%">{{ m.t }}</span>{% endfor %}
-        {% for w in g.weeks %}<span class="gt-wk" style="left:{{ w.x }}%">{{ w.d.strftime('%d.%m') }}</span>{% endfor %}
+        {% for m in g.months if m.lbl %}<span class="gt-mon" style="left:{{ m.x }}%">{{ m.t }}</span>{% endfor %}
+        {% for w in g.weeks if w.lbl %}<span class="gt-wk" style="left:{{ w.x }}%">{{ w.d.strftime('%d.%m') }}</span>{% endfor %}
       </div>
     </div>
     {% set gl = namespace(v=none) %}
@@ -67,11 +67,15 @@
     <tbody>{% for r in rows %}{% set p = r.p %}
       <tr class="{{ 'st-late' if r.late else ('st-act' if r.missing else '') }}">
         <td class="ch-name"><a href="{{ url_for('main.project', project_id=p.id) }}"><b>{{ p.number }}</b></a><span class="mu sm">{{ r.pr.name or r.pr.code }}</span></td>
-        <td><span class="chip {{ 's-d' if r.now == 'все этапы выполнены' else 's-i' }}">{{ r.now }}</span></td>
+        <td><span class="chip {{ 's-d' if r.now == 'все этапы выполнены' else ('s-l' if r.now_late else 's-i') }}">{{ r.now }}</span>
+          {% if r.now_plan %}<div class="mu sm">план {{ r.now_plan.strftime('%d.%m.%Y') }}{{ ' · просрочено' if r.now_late }}</div>
+          {% elif r.now != 'все этапы выполнены' %}<div class="mu sm">плановой даты нет</div>{% endif %}
+          {% if r.bottleneck %}<div class="mu sm" title="Этап, где больше всего ещё не сделано">больше всего осталось: {{ r.bottleneck[0] }} — {{ r.bottleneck[1] }}</div>{% endif %}</td>
         {% for t, a in r.stages %}
         <td>{% if a[1] %}{% set pc = (a[0] * 100 / a[1])|round|int %}
           <div class="ch-cell{{ ' ok' if a[0] >= a[1] }}" data-tip="{{ t }}: {{ a[0] }} из {{ a[1] }} ({{ pc }}%)">
-            <i><b style="width:{{ pc }}%"></b></i><span><em>{{ pc }}%</em> <span class="mu">{{ a[0] }}/{{ a[1] }}</span></span></div>
+            <i><b style="width:{{ pc }}%"></b></i><span><em>{{ pc }}%</em> <span class="mu">{{ a[0] }}/{{ a[1] }}</span>{% if a[0] < a[1] %} <span class="mu sm">осталось {{ a[1] - a[0] }}</span>{% endif %}</span></div>
+          {% elif t == 'Проверка ОТК' and r.otk_skip %}<span class="mu sm">не требуется</span>
           {% else %}<span class="mu sm">нет в проекте</span>{% endif %}</td>
         {% endfor %}
       </tr>{% endfor %}
@@ -134,8 +138,9 @@
     <li><b>Детали вырезаны</b> — детали, прошедшие все работы заготовительного участка; <b>сборки собраны</b> — выполнена
       работа СБО; <b>проверки ОТК пройдены</b> — позиции журнала предъявления «Принято»; <b>детали ВК получены</b> — приняты
       складом.</li>
-    <li><b>Сроки этапов</b> — вехи «Плановых дат»: в срок, с опозданием, просрочено (дата прошла, не выполнено), впереди,
-      без плана.</li>
+    <li><b>Сроки этапов</b> — вехи «Плановых дат»: в срок, с опозданием, просрочено (дата прошла, не выполнено), впереди.
+      <b>Без плановой даты</b> — этап, для которого дата не задана (или выполнен, когда даты не было): задайте её во вкладке
+      «Плановые даты» заказа, тогда этап попадёт в «в срок / с опозданием / впереди».</li>
     <li><b>Готовность сборки</b> — доля выполненных работ маршрута самой сборки и всех её деталей. То же — на втором листе
       отчёта заказчику (Excel).</li>
   </ul></details>

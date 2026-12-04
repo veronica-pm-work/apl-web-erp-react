@@ -92,9 +92,9 @@ html.hide-pics .dxf-c details,html.hide-pics .dxf-c svg,html.hide-pics [data-pic
 .cm-w{display:inline-flex;flex-direction:column;align-items:flex-start;gap:4px}
 [hidden].cm-h,.cm-h[hidden]{display:none!important}
 
-/* ===== тёмная тема (как в gm: сланец) ===== */
-:root[data-theme=dark]{--bg:#0f172a;--page:#060b16;--bg2:#131d33;--hv:#1a2740;--tx:#e2e8f0;--mu:#94a3b8;--bd:#25324a;--wb:#1c2a42;--wt:#cbd5e1}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f172a;--page:#060b16;--bg2:#131d33;--hv:#1a2740;--tx:#e2e8f0;--mu:#94a3b8;--bd:#25324a;--wb:#1c2a42;--wt:#cbd5e1}}
+/* ===== тёмная тема (04.12.2026, спокойнее): графит, не чёрный; синий приглушён; текст ≈12:1, второстепенный ≈6:1; акценты (янтарь, красный, зелёный) бледнее ===== */
+:root[data-theme=dark]{--bg:#1e2227;--page:#16191d;--bg2:#252a30;--hv:#2b3138;--tx:#dde2e7;--mu:#9aa5b0;--bd:#343b43;--pr:#7ea3c4;--prt:#10161c;--wb:#2a3037;--wt:#c0cad0;--pb:#3f361d;--pt:#e3cd8a;--db:#1f3a2c;--dt:#9cd1b0;--rb:#44292b;--rt:#e8a7a7}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#1e2227;--page:#16191d;--bg2:#252a30;--hv:#2b3138;--tx:#dde2e7;--mu:#9aa5b0;--bd:#343b43;--pr:#7ea3c4;--prt:#10161c;--wb:#2a3037;--wt:#c0cad0;--pb:#3f361d;--pt:#e3cd8a;--db:#1f3a2c;--dt:#9cd1b0;--rb:#44292b;--rt:#e8a7a7}}
 
 /* закреплённый столбец таблиц: шапка в цвет остальной шапки */
 table.mk thead .stk,table.lz thead .stk,table.asm thead .stk{background:var(--bg)}
@@ -269,3 +269,19 @@ table.lz th,table.lz td{padding-left:8px;padding-right:8px}
 table.lz td.act-c,table.lz th.act-h{padding-left:6px;padding-right:10px}
 table.lz .mk-q{min-width:0}
 td.nt{max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ===== «← Назад» (04.12.2026): кнопка возврата на страницах второго уровня ===== */
+.back-b{display:inline-flex;align-items:center;gap:6px;margin:0 0 12px;padding:6px 12px;border:1px solid var(--bd);border-radius:var(--radius);background:var(--bg);color:var(--tx);font-size:14px;text-decoration:none;cursor:pointer}
+.back-b:hover{background:var(--hv);border-color:var(--pr);color:var(--tx)}
+.back-b[hidden]{display:none}
+
+/* ===== «не нужен / без отгрузки» (04.12.2026): красный контур, цвет — токен «просрочено» ===== */
+.btn.skip{background:transparent;border:1px solid var(--rt);color:var(--rt)}
+.btn.skip:hover{background:var(--rb);border-color:var(--rt);color:var(--rt)}
+
+/* ===== «Выбрать файл» (04.12.2026): родная кнопка браузера — в стиле наших кнопок, только токены ===== */
+input[type=file]{font:inherit;font-size:13px;color:var(--mu);max-width:100%}
+input[type=file]::file-selector-button{font:inherit;font-size:13px;font-weight:600;cursor:pointer;margin-right:10px;
+  padding:6px 12px;border-radius:var(--radius);border:1px solid var(--bd);background:var(--bg);color:var(--pr)}
+input[type=file]::file-selector-button:hover{background:var(--hv);border-color:var(--pr)}
+input[type=file]:focus-visible{outline:2px solid var(--pr);outline-offset:2px}

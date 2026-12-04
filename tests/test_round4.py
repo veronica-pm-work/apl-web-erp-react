@@ -200,7 +200,7 @@ def test_marketing_sees_orders_and_writes_note(app, sent):
     add_user("mkt", ROLE_MARKETING)
     lead, mkt = login(app, "lead"), login(app, "mkt")
     lead.post(f"/orders/{p.id}", data={"comment": "Срочно"})
-    assert mkt.get("/").headers["Location"] == "/orders"  # титульная страница маркетинга — «Заказы в работе»
+    assert mkt.get("/").headers["Location"] == "/itp"  # 04.12.2026: титульная страница маркетинга — «Управление заказами» (замечание 4)
     page = mkt.get("/orders").data.decode()
     assert "Срочно" in page and 'name="add_fitter"' not in page and 'name="deadline"' not in page
     assert "Комментарий: маркетинг" in page and "Комментарии ▾" in page

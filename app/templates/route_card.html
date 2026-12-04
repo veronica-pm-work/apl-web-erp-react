@@ -79,6 +79,8 @@
         {% if r.asm and r.ready %}<span class="chip s-d">✓ можно собирать</span>
         {% elif r.asm and r.ready is sameas false %}<span class="chip s-w" title="{{ r.miss|join(', ') }}">ждёт деталей: {{ r.miss|length }}</span>
         {% elif r.where %}<span class="chip {{ r.cls }}">{{ r.where }}</span>{% endif %}
+        {# 04.12.2026: «глазик» слесарю — только у деталей, где первая работа маршрута ЛР (есть контур DXF и QR) #}
+        {% if r.route and r.route[0][0].upper().startswith('ЛР') %}<a class="ic-b eye" href="{{ url_for('prod.part_card', comp_id=c.id, back=request.full_path.rstrip('?')) }}" title="Открыть карточку детали" aria-label="Карточка детали {{ c.code }}"></a>{% endif %}
       </td>
       {# вопрос по чертежу: кому (конструктор / технолог изделия), текст — письмо и комментарий к позиции #}
       {% set n = c.comments|length %}{% set pr = c.product %}

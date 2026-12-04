@@ -2,8 +2,8 @@
 {# «Карточка детали» — образец по gm (03.12.2026), только просмотр. Открывается значком-глазом в ведомостях. #}
 {% block title %}{{ comp.code }} · Карточка детали · APL Production{% endblock %}
 {% block ctx %}{% endblock %}
+{% block back %}<a class="back-b" href="{{ back }}">← Вернуться в ведомость</a>{% endblock %}
 {% block content %}
-<div class="crumb"><a href="{{ back }}">← К ведомости</a></div>
 <div class="pc-head">
   <div>
     <div class="mu sm">{{ project.number }} · Nr {{ comp.nr }}{% if comp.level is not none %} · уровень {{ comp.level }}{% endif %}{% if comp.ctype %} · {{ comp.ctype }}{% endif %}</div>

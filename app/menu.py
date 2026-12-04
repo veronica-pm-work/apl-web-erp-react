@@ -349,7 +349,9 @@ def _counter(kind):
     if kind == "otkj":  # предъявлено, но ОТК ещё не дал заключение
         from .models import OtkEntry
 
-        return OtkEntry.query.filter(OtkEntry.presented_at.isnot(None), OtkEntry.qc_at.is_(None)).count()
+        from .otk import awaiting_count
+
+        return awaiting_count()
     if kind == "ops":   # операции без отдела
         return Operation.query.filter(Operation.active.is_(True), Operation.dept_code.is_(None)).count()
     if kind == "asm":   # несобранные сборки в проектах, на которые назначен пользователь

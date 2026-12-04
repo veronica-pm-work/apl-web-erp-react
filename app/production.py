@@ -1095,13 +1095,19 @@ def laser_parts():
     from .blanks import launched_ids, station_totals
     from .models import DxfDownload
 
+    from .summary import project_stats
+
     launched = launched_ids()
     totals = station_totals((LASER,), launched)
-    parts = [(p, totals[p.id]["total"] - totals[p.id]["done"])
+    stats = project_stats()
+    show_done = request.args.get("done") == "1"  # 04.12.2026: по умолчанию только действующие, завершённые — «Архив»
+    every = [(p, totals[p.id]["total"] - totals[p.id]["done"])
              for p in Project.query.filter(Project.id.in_(list(totals))).order_by(Project.number)] if totals else []
+    n_done = sum(1 for p, _ in every if stats[p.id].completed)
+    parts = [(p, n) for p, n in every if stats[p.id].completed == show_done]
     project_id = request.args.get("project", type=int)
     if not project_id:
-        return render_template("laser_parts.html", project=None, parts=parts)
+        return render_template("laser_parts.html", project=None, parts=parts, show_done=show_done, n_done=n_done)
     project = db.get_or_404(Project, project_id)
     if project.id not in launched:
         abort(403)

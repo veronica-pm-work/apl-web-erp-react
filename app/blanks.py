@@ -982,7 +982,7 @@ def launch():
     stats = project_stats()
     show_done = request.args.get("done") == "1"
     projects = [p for p in Project.query.order_by(Project.number).all()
-                if p.products and released(p) and (show_done or not stats[p.id].completed)]
+                if p.products and released(p) and (stats[p.id].completed if show_done else not stats[p.id].completed)]
     ids = [p.id for p in projects]
     launched = launched_ids()
     by_station = {sid: station_totals(codes, ids) for sid, _, codes in OVERVIEW}

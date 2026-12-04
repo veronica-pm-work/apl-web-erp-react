@@ -18,11 +18,11 @@
 {% if can_risks %}{% set tabs = tabs + [('risks', 'Риски')] %}{% endif %}
 {% if can_regs %}{% set tabs = tabs + [('regs', 'Документы и расчёты')] %}{% endif %}
 <div class="seg itp-tabs">
-  {% for key, label in tabs + [('mail', 'Письма (' ~ itp.mails|length ~ ')')] if key not in ui_off or key == tab %}
+  {% for key, label in tabs + [('mail', ('Письма' if itp.closed_at else 'Письма (' ~ itp.mails|length ~ ')'))] if key not in ui_off or key == tab %}
   <a class="fl{{ ' on' if tab == key }}" href="{{ url_for('itp.view', itp_id=itp.id, tab=key) }}">{{ label }}</a>{% endfor %}
   {% if can_charts %}<a class="fl{{ ' on' if tab == 'charts' }}" href="{{ url_for('itp.view', itp_id=itp.id, tab='charts') }}" title="Ганта, готовность по этапам, отклонения, темп и прогноз — по изделиям этого заказа">Диаграммы</a>{% endif %}
   {% if can_ndt %}<a class="fl{{ ' on' if tab == 'ndt' }}" href="{{ url_for('itp.view', itp_id=itp.id, tab='ndt') }}" title="Контроль швов NDT изделий этого заказа">NDT</a>{% endif %}
-  {% if can_ship %}<a class="fl{{ ' on' if tab == 'ship' }}" href="{{ url_for('itp.view', itp_id=itp.id, tab='ship') }}" title="Упаковка и отгрузка изделий этого заказа">Отгрузка</a>{% endif %}
+  {% if can_ship and (not itp.ship_skip or tab == 'ship') %}<a class="fl{{ ' on' if tab == 'ship' }}" href="{{ url_for('itp.view', itp_id=itp.id, tab='ship') }}" title="Упаковка и отгрузка изделий этого заказа">Отгрузка</a>{% endif %}
 </div>
 
 {% if tab == 'main' %}
@@ -63,23 +63,26 @@
     {% if 'asksvar' not in ui_off and (no_svar or not routes) and itp.wps_skip is none and current_user.role in ('techhead', 'marketing', 'pm') and itp.tech_open %}
       <form method="post" action="{{ url_for('itp.ask_svar', itp_id=itp.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="lnk" title="Письмо на общий адрес сварочного отдела; пока никто не запишется — повтор сам">Письмо в сварочный отдел</button></form>{% endif %}
-    {% if 'wpsskip' not in ui_off and can_wps_skip %}
-      <form method="post" action="{{ url_for('itp.wps_skip', itp_id=itp.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        {% if itp.wps_skip %}<input type="hidden" name="undo" value="1"><button class="lnk">WPS нужен — включить</button>
-        {% else %}<button class="lnk" onclick="return confirm('WPS для заказа {{ itp.number }} не нужен? Бригада увидит сборки без инженера по сварке.')">WPS не нужен</button>{% endif %}</form>{% endif %}
-    {% if 'notneeded' not in ui_off and not is_empty and can_not_needed %}
-      <form method="post" action="{{ url_for('itp.set_not_needed', itp_id=itp.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        {% if is_not_needed %}<input type="hidden" name="undo" value="1"><button class="lnk">ITP нужен — включить</button>
-        {% else %}<button class="lnk" onclick="return confirm('ITP для этого заказа не нужен? Журнал WPS для бригады требоваться не будет.')">ITP для заказа не нужен</button>{% endif %}</form>{% endif %}
-    {% if can_ship_skip and not itp.closed_at %}{# 25.11.2026: без упаковки и отгрузки — готовые изделия сами в архив #}
-      <form method="post" action="{{ url_for('itp.ship_skip', itp_id=itp.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        {% if itp.ship_skip %}<input type="hidden" name="undo" value="1"><button class="lnk">Упаковка и отгрузка нужны — включить</button>
-        {% else %}<button class="lnk" onclick="return confirm('Упаковка и отгрузка для заказа {{ itp.number }} не нужны? Изделия с выполненными работами уйдут в архив сами.')">Упаковка и отгрузка не нужны</button>{% endif %}</form>{% endif %}
     {% if 'merge' not in ui_off and merge_targets %}<form method="post" action="{{ url_for('itp.merge', itp_id=itp.id) }}" onsubmit="return confirm('Перенести маршрутки в выбранный заказ и удалить этот пустой?')">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <select name="target_id" aria-label="Заказ, который уже есть" onchange="this.form.requestSubmit ? this.form.requestSubmit() : this.form.submit()"><option value="">Объединить с заказом…</option>
         {% for x in merge_targets %}<option value="{{ x.id }}">{{ x.number }}{% if x.title %} · {{ x.title }}{% endif %}</option>{% endfor %}</select></form>{% endif %}
 {% endset %}
+{# 04.12.2026: «не нужен» — видимыми кнопками с красным контуром рядом с «Заполнить ITP», а не в «⋯ Ещё» #}
+{% set skips %}{% if not itp.closed_at %}
+    {% if 'wpsskip' not in ui_off and can_wps_skip %}
+      <form method="post" action="{{ url_for('itp.wps_skip', itp_id=itp.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if itp.wps_skip %}<input type="hidden" name="undo" value="1"><button class="btn sec skip">WPS нужен — включить</button>
+        {% else %}<button class="btn sec skip" onclick="return confirm('WPS для заказа {{ itp.number }} не нужен? Бригада увидит сборки без инженера по сварке.')">WPS не нужен</button>{% endif %}</form>{% endif %}
+    {% if 'notneeded' not in ui_off and not is_empty and can_not_needed %}
+      <form method="post" action="{{ url_for('itp.set_not_needed', itp_id=itp.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if is_not_needed %}<input type="hidden" name="undo" value="1"><button class="btn sec skip">ITP нужен — включить</button>
+        {% else %}<button class="btn sec skip" onclick="return confirm('ITP для этого заказа не нужен? Журнал WPS для бригады требоваться не будет.')">ITP не нужен</button>{% endif %}</form>{% endif %}
+    {% if can_ship_skip and not itp.closed_at %}{# 25.11.2026: без упаковки и отгрузки — готовые изделия сами в архив #}
+      <form method="post" action="{{ url_for('itp.ship_skip', itp_id=itp.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if itp.ship_skip %}<input type="hidden" name="undo" value="1"><button class="btn sec skip">Отгрузка нужна — включить</button>
+        {% else %}<button class="btn sec skip" onclick="return confirm('Упаковка и отгрузка для заказа {{ itp.number }} не нужны? Изделия с выполненными работами уйдут в архив сами.')">Без отгрузки</button>{% endif %}</form>{% endif %}
+{% endif %}{% endset %}
 {% if is_empty %}
 <section class="ocard{{ ' st-idle' if is_not_needed else ' st-act' }}">
   <div class="ocard-top"><div class="ocard-name"><b>{{ 'ITP не нужен' if is_not_needed else 'Шаблон заказа' }}</b>
@@ -102,7 +105,7 @@
     {% if next_action %}<span class="chip s-p">заказ сейчас: {{ next_action }}</span>{% else %}<span class="chip s-d">цепочка пройдена</span>{% endif %}</div>
     {% if rare|trim %}<details class="more"><summary class="fl" title="Редкие действия">⋯ Ещё</summary><div class="more-menu">{{ rare }}</div></details>{% endif %}
   </div>
-  {% if acts|trim %}<div class="itp-act">{{ acts }}</div>{% endif %}
+  {% if acts|trim or skips|trim %}<div class="itp-act">{{ acts }}{{ skips }}</div>{% endif %}
   {% if decisions %}{# 25.11.2026: журнала в меню у конструктора нет — решение по несоответствию ОТК здесь #}
   <p><span class="chip s-l">нужно решение {{ 'конструктора' if current_user.role == 'design' else 'технолога' }}: {{ decisions|length }}</span> ОТК не принял:
     {% for e in decisions %}<a class="lnk" href="{{ url_for('otk.journal', project=e.component.product.project_id) }}#j-{{ e.id }}">{{ e.component.code }}</a>{{ ', ' if not loop.last }}{% endfor %}
@@ -319,7 +322,7 @@
 
 {% elif tab == 'routes' %}
 {# ---------------- изделия заказа ---------------- #}
-{% if attachable %}<form method="post" action="{{ url_for('itp.attach', itp_id=itp.id) }}" class="lg-f" style="margin-bottom:10px">
+{% if attachable and not itp.closed_at %}<form method="post" action="{{ url_for('itp.attach', itp_id=itp.id) }}" class="lg-f" style="margin-bottom:10px">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <select name="project_id" aria-label="Изделие без заказа"><option value="">Привязать изделие к заказу…</option>
     {% for x in attachable %}<option value="{{ x.id }}">{{ x.number }} · {{ x.products[0].name or x.products[0].code }}{{ ' (шаблон заказа ' ~ x.itp_link.itp.number ~ ')' if x.itp_link else ' (без заказа)' }}</option>{% endfor %}</select>
@@ -346,10 +349,10 @@
   <div class="ocard-body itp-brig">
     <span class="pl-lab">Бригада</span>
     {% for u in r.brigade %}<span class="chip s-i">{{ u.display_name }}
-      {% if can_brigade %}<form method="post" action="{{ url_for('itp.brigade', itp_id=itp.id, project_id=p.id) }}" class="inl">
+      {% if can_brigade and not itp.closed_at %}<form method="post" action="{{ url_for('itp.brigade', itp_id=itp.id, project_id=p.id) }}" class="inl">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="remove" value="{{ u.id }}"><button class="lc-undo" title="Убрать">×</button></form>{% endif %}</span>
     {% else %}<span class="chip s-w">не назначена</span>{% endfor %}
-    {% if can_brigade %}<form method="post" action="{{ url_for('itp.brigade', itp_id=itp.id, project_id=p.id) }}" class="inl">
+    {% if can_brigade and not itp.closed_at %}<form method="post" action="{{ url_for('itp.brigade', itp_id=itp.id, project_id=p.id) }}" class="inl">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <select name="add" aria-label="Добавить в бригаду" onchange="this.form.submit()"><option value="">＋ в бригаду…</option>
         {% for u in fitters if u not in r.brigade %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select></form>{% endif %}
@@ -359,35 +362,35 @@
   <div class="ocard-body itp-brig">
     <span class="pl-lab">Команда изделия</span>
     <span class="mu sm">конструктор: <b>{{ r.designer.display_name if r.designer else '—' }}</b></span>
-    {% if r.designers %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
+    {% if r.designers and not itp.closed_at %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="design">
       <select name="user_id" onchange="this.form.submit()" aria-label="Конструктор изделия {{ p.number }}"><option value="">{{ 'сменить' if r.designer else 'назначить' }} конструктора…</option>
         {% for u in r.designers %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select></form>{% endif %}
     <span class="mu sm">технолог: <b>{{ r.tech.display_name if r.tech else '—' }}</b></span>
-    {% if r.techs %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
+    {% if r.techs and not itp.closed_at %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="tech">
       <select name="user_id" onchange="this.form.submit()" aria-label="Технолог изделия {{ p.number }}"><option value="">сменить технолога…</option>
         {% for u in r.techs %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select></form>{% endif %}
     <span class="mu sm">инженер по сварке: <b>{{ r.svar.user.display_name if r.svar else 'не записан' }}</b></span>
-    {% if r.svar_self %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
+    {% if r.svar_self and not itp.closed_at %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="svar">
       <button class="btn sec bsm">Записать себя на изделие</button></form>{% endif %}
-    {% if r.svar_drop %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
+    {% if r.svar_drop and not itp.closed_at %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="svar"><input type="hidden" name="remove" value="1">
       <button class="lc-undo">снять</button></form>{% endif %}
-    {% if r.svar_people %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
+    {% if r.svar_people and not itp.closed_at %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="svar">
       <select name="user_id" onchange="this.form.submit()" aria-label="Инженер по сварке изделия {{ p.number }}"><option value="">{{ 'сменить' if r.svar else 'назначить' }} инженера по сварке…</option>
         {% for u in r.svar_people %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select></form>{% endif %}
     {# координатор сварки — необязательно (25.11.2026) #}
     <span class="mu sm">координатор сварки: <b>{{ r.coord.user.display_name if r.coord else '—' }}</b></span>
-    {% if r.coord_self %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
+    {% if r.coord_self and not itp.closed_at %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="svarc">
       <button class="btn sec bsm">Записать себя координатором</button></form>{% endif %}
-    {% if r.coord_drop %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
+    {% if r.coord_drop and not itp.closed_at %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="svarc"><input type="hidden" name="remove" value="1">
       <button class="lc-undo">снять</button></form>{% endif %}
-    {% if r.svar_people %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
+    {% if r.svar_people and not itp.closed_at %}<form method="post" action="{{ url_for('itp.product_team', itp_id=itp.id, project_id=p.id) }}" class="inl">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="role_key" value="svarc">
       <select name="user_id" onchange="this.form.submit()" aria-label="Координатор сварки изделия {{ p.number }}"><option value="">{{ 'сменить' if r.coord else 'назначить' }} координатора…</option>
         {% for u in r.svar_people %}<option value="{{ u.id }}">{{ u.display_name }}</option>{% endfor %}</select></form>{% endif %}
@@ -457,6 +460,7 @@
 {% for r in ship %}{% include '_ship_card.html' %}{% else %}<div class="tw"><div class="empty">Изделий к отгрузке пока нет — они появятся, когда изделие запущено в производство.</div></div>{% endfor %}
 {% elif tab == 'mail' %}
 {# ---------------- письма ---------------- #}
+{% if itp.closed_at %}<details class="jr"><summary>Заказ закрыт — письма в архиве ({{ itp.mails|length }})</summary>{% endif %}
 <div class="tw"><table class="lz sheet">
   <thead><tr><th>Когда</th><th>Письмо</th><th>Кому</th><th>Статус</th></tr></thead>
   <tbody>{% for m in itp.mails|reverse %}<tr>
@@ -464,7 +468,7 @@
     <td>{% if m.status == 'sent' %}<span class="chip s-d">отправлено</span>{% else %}<span class="chip s-l" title="{{ m.error }}">не отправлено</span>
       <form method="post" action="{{ url_for('itp.mail_retry', itp_id=itp.id, mail_id=m.id) }}" class="inl"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="lc-undo">повторить</button></form>{% endif %}</td>
   </tr>{% else %}<tr><td colspan="4" class="empty">Писем пока не было.</td></tr>{% endfor %}</tbody>
-</table></div>
+</table></div>{% if itp.closed_at %}</details>{% endif %}
 
 {% elif is_not_needed %}
 {# ---------------- ITP деактивирован ---------------- #}

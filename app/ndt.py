@@ -176,7 +176,7 @@ def index():
     stats = project_stats()
     show_done = request.args.get("done") == "1"
     projects = [p for p in Project.query.order_by(Project.number).all()
-                if p.products and (show_done or not stats[p.id].completed)  # отгружено / закрыто — по «И завершённые»
+                if p.products and (stats[p.id].completed if show_done else not stats[p.id].completed)  # закрыто — в «Архив»
                 and sees_project(current_user, p)]  # кто какие изделия видит — itp.sees_project
     rows = []
     for p in projects:

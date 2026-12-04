@@ -61,12 +61,21 @@ def gantt(data, today):
     start -= timedelta(days=start.weekday())  # с понедельника
     end = max(max(dates) + timedelta(days=7), start + timedelta(weeks=8))
     days = (end - start).days or 1
-    weeks = [{"x": _pct(start + timedelta(weeks=i), start, days), "d": start + timedelta(weeks=i)}
-             for i in range(days // 7 + 1)]
+    # 04.12.2026: подписи недель и месяцев не налезают друг на друга — не чаще ~14 подписей на шкалу
+    n_weeks = days // 7 + 1
+    wk_step = max(1, -(-n_weeks // 14))
+    weeks = [{"x": _pct(start + timedelta(weeks=i), start, days), "d": start + timedelta(weeks=i), "lbl": i % wk_step == 0}
+             for i in range(n_weeks)]
     months, m = [], date(start.year, start.month, 1)
     while m <= end:
-        months.append({"x": _pct(max(m, start), start, days), "t": m.strftime("%m.%Y")})
+        months.append({"x": _pct(max(m, start), start, days), "t": m.strftime("%m.%Y"), "lbl": True})
         m = date(m.year + (m.month == 12), m.month % 12 + 1, 1)
+    mo_step = max(1, -(-len(months) // 12))
+    for i, mo in enumerate(months):
+        mo["lbl"] = i % mo_step == 0
+    if wk_step > 1 or len(months) > 8:  # длинная шкала: недельные подписи скрываем, оставляем месяцы
+        for w in weeks:
+            w["lbl"] = False
     for r in data:
         planned = [c for c in r["cells"] if c["need"] and c["plan"]]
         bars, prev = [], None
@@ -113,11 +122,18 @@ def stages(data):
     st = project_stats()
     for r in data:
         p = r["p"]
+        otk = _otk_progress(p)
+        r["otk_skip"] = bool(getattr(p, "otk_skip", None))  # «Приёмка ОТК не нужна» — не 0%, а «не требуется»
         r["stages"] = [("Заготовка", blank_progress(p)), ("Детали ВК", [p.inspected_count, len(p.parts)]),
-                       ("Сборка", assembly_progress(p)), ("Проверка ОТК", _otk_progress(p)),
+                       ("Сборка", assembly_progress(p)), ("Проверка ОТК", [0, 0] if r["otk_skip"] else otk),
                        ("Все работы", st[p.id].work if p.id in st else [0, 0])]
         cur = next((c for c in r["cells"] if c["need"] and not c["fact"]), None)
         r["now"] = cur["label"] if cur else "все этапы выполнены"
+        # 04.12.2026: «Готовность по этапам» информативнее — плановая дата текущего этапа, просрочка, узкое место
+        r["now_plan"] = cur["plan"].plan_date if cur and cur["plan"] else None
+        r["now_late"] = bool(cur and cur["late"])
+        left = [(t, a[1] - a[0]) for t, a in r["stages"][:-1] if a[1] > a[0]]
+        r["bottleneck"] = max(left, key=lambda x: x[1]) if left else None
 
 
 # ---------------------------------------------------------------- отклонения
@@ -292,7 +308,10 @@ def project_metrics(project, cells=None) -> dict:
         if not c["need"]:
             continue
         if c["fact"]:
-            dl["late_done" if c["slip"] and c["slip"] > 0 else "ontime"] += 1
+            if not c["plan"]:
+                dl["noplan"] += 1  # выполнен, но плановой даты не было — «в срок» сказать нельзя
+            else:
+                dl["late_done" if c["slip"] and c["slip"] > 0 else "ontime"] += 1
         elif c["late"]:
             dl["overdue"] += 1
         elif c["plan"]:
@@ -306,7 +325,7 @@ def project_metrics(project, cells=None) -> dict:
 DONUTS = [("cut", "Детали вырезаны"), ("asm", "Сборки собраны"), ("otk", "Проверки ОТК пройдены"),
           ("coop", "Детали ВК получены")]
 DEADLINE_PARTS = [("ontime", "в срок", "st-ok"), ("late_done", "с опозданием", "st-act"),
-                  ("overdue", "просрочено", "st-late"), ("ahead", "впереди", "pr"), ("noplan", "без плана", "bd")]
+                  ("overdue", "просрочено", "st-late"), ("ahead", "впереди", "pr"), ("noplan", "без плановой даты", "bd")]
 
 
 def donut(done, total, r=42, w=12):

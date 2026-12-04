@@ -146,10 +146,24 @@ def index():
     n_done = sum(1 for p in projects if stats[p.id].completed)
     rows = [{"p": p, "itp": p.itp_link.itp, "file": p.wps_files[0] if p.wps_files else None, "ready": p.wps_ready,
              "welds": len(p.wps_journal.welds) if p.wps_journal is not None else 0, "has": _has_journal(p),
-             "can_ready": _can_ready(p), "need": p.launch is not None and bool(p.assignments) and p.wps_ready is None}
-            for p in projects if show_done or not stats[p.id].completed]
-    return render_template("wps.html", rows=rows, project=None, can_upload=can_edit("wps", "upload"),
+             "can_ready": _can_ready(p), "need": not stats[p.id].completed and p.launch is not None and bool(p.assignments) and p.wps_ready is None}
+            for p in projects if (stats[p.id].completed if show_done else not stats[p.id].completed)]
+    return render_template("wps.html", rows=rows, project=None, can_upload=can_edit("wps", "upload") and (current_user.is_super or not __import__("app.pc", fromlist=["x"]).is_weld_ctrl(current_user)),
                            show_done=show_done, n_done=n_done)
+
+
+def _may_edit(project) -> bool:
+    """Правка журнала: право на колонку и не «чистый» контролёр. Сварочный контролёр (обязанность weld_ctrl) журнал
+    только смотрит (04.12.2026) — правит инженер по сварке изделия / заказа или тот, у кого есть «wps_any»."""
+    from .itp import project_svar
+    from .pc import is_weld_ctrl
+
+    if not can_edit("wps", "upload"):
+        return False
+    if current_user.is_super or not is_weld_ctrl(current_user):
+        return True
+    s = project_svar(project)
+    return (s is not None and s.user_id == current_user.id) or can_edit("itp", "wps_any")
 
 
 @bp.get("/wps/<int:project_id>")
@@ -165,15 +179,16 @@ def view(project_id):
                            welds=j.welds if j is not None else [], old=old, head_fields=HEAD_FIELDS,
                            head_titles=HEAD_TITLES, weld_fields=WELD_FIELDS, weld_titles=WELD_TITLES,
                            sample_titles={k: t for k, t, _ in WELD_COLS},
-                           can_upload=can_edit("wps", "upload"), has=_has_journal(p),
+                           can_upload=_may_edit(p), has=_has_journal(p),
                            last_change=__import__("app.undo", fromlist=["last"]).last("wps", p),
                            can_ready=_can_ready(p), itp=p.itp_link.itp if p.itp_link else None)
 
 
 def _need_edit(project_id):
-    if not can_edit("wps", "upload"):
+    p = _project(project_id)
+    if not _may_edit(p):
         abort(403)
-    return _project(project_id)
+    return p
 
 
 @bp.post("/wps/<int:project_id>/head")

@@ -8,8 +8,8 @@
 <div class="ord-head">
   <h1>Запуск в производство</h1>
   <div class="seg small">
-    <a class="fl{{ ' on' if not show_done }}" href="{{ url_for('blk.launch') }}">В работе</a>
-    <a class="fl{{ ' on' if show_done }}" href="{{ url_for('blk.launch', done=1) }}">И завершённые</a>
+    <a class="fl{{ ' on' if not show_done }}" href="{{ url_for('blk.launch') }}">Действующие</a>
+    <a class="fl{{ ' on' if show_done }}" href="{{ url_for('blk.launch', done=1) }}">Архив</a>
   </div>
 </div>
 

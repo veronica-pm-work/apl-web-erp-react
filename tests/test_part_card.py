@@ -16,7 +16,7 @@ def test_part_card_opens_from_laser_eye(app):
     r = c.get(f"/part/{comp.id}")
     assert r.status_code == 200
     body = r.data.decode()
-    assert comp.code in body and "Маршрут изготовления" in body and "К ведомости" in body
+    assert comp.code in body and "Маршрут изготовления" in body and "Вернуться в ведомость" in body
 
 
 def test_part_card_needs_login_and_rights(app):

@@ -26,7 +26,7 @@ from .fields import (CARD_COLUMNS, CARD_NUMBERS, CARD_READONLY, TEMPLATE_MODULES
                      drop_values, field_required, normalize, values_for)
 from .menu import can, can_export, module_required, visible_modules
 from .summary import Stats, grouped, project_stats
-from .models import (ROLE_IT, ROLE_TECHHEAD, ROLE_DESIGN, ROLE_PM, ROLE_QC, ROLE_STORE, ROLE_TECH, ROLE_WELD, Assignment, CustomField,
+from .models import (ROLE_IT, ROLE_MARKETING, ROLE_TECHHEAD, ROLE_DESIGN, ROLE_PM, ROLE_QC, ROLE_STORE, ROLE_TECH, ROLE_WELD, Assignment, CustomField,
                      CustomValue, Department, ImportDraft, Notification, Operation, Part, PartOrder,
                      PartSheet,
                      Product,
@@ -91,6 +91,7 @@ def index():
             # у кого есть «Заказы в работе» (руководитель производства, маркетинг) — это их титульная страница
             # IT начинает с администрирования (рабочие модули у него — дополнительные, например «Нормы и загрузка»)
             first = (next((m for m in mods if m.get("admin")), None) if current_user.role == ROLE_IT else None) \
+                or (next((m for m in mods if m["id"] == "itp"), None) if current_user.role == ROLE_MARKETING else None) \
                 or next((m for m in mods if m["id"] == "orders"), None) \
                 or next((m for m in mods if m["id"] not in ("extra", "itp", "prg", "bom", "dkb", "drill")), mods[0])
             # «Заказы», Progress report, BOM — тоже второстепенные для стартовой страницы (ОТК, сварщики, мастер…)
@@ -1920,7 +1921,7 @@ def qc_results_export():
 
 # ---------------------------------------------------------------- выдача в бригаду (мастер заготовительного участка)
 
-_ISS_FILTERS = {"wait": "Ждут выдачи", "given": "Отданы в бригаду", "all": "Все"}
+_ISS_FILTERS = {"wait": "Ждут выдачи", "given": "Отданы в бригаду", "arch": "Архив"}  # 04.12.2026: «Все» → «Архив» (завершённые проекты)
 
 
 @bp.get("/iss")
@@ -1928,6 +1929,8 @@ _ISS_FILTERS = {"wait": "Ждут выдачи", "given": "Отданы в бр�
 def iss():
     """Детали с кооперации, прошедшие входной контроль ОТК: мастер отдаёт их в бригаду."""
     f = request.args.get("f", "wait")
+    if f == "all":  # прежняя ссылка «Все» — теперь «Архив»
+        f = "arch"
     if f not in _ISS_FILTERS:
         f = "wait"
     project_id = request.args.get("project", type=int)
@@ -1940,8 +1943,15 @@ def iss():
     # детали, у которых хоть часть прошла контроль ОТК (выдача частями, 24.11.2026)
     parts = [x for x in q.order_by(Project.number, Part.id).all() if x.project.release is not None  # только выданные
              and x.qty_passed > 0 and (not x.issue or (x.issue.issued_at or edge) >= edge)]
-    counts = {"wait": sum(1 for x in parts if x.qty_to_issue > 0), "given": sum(1 for x in parts if x.qty_issued > 0)}
-    rows = [x for x in parts if f == "all" or (f == "wait" and x.qty_to_issue > 0) or (f == "given" and x.qty_issued > 0)]
+    # 04.12.2026: «Ждут выдачи» и «Отданы в бригаду» — только действующие проекты; завершённые — во вкладке «Архив»
+    stats = project_stats()
+    done_ids = {pid for pid, s in stats.items() if s.completed}
+    arch = [x for x in parts if x.project_id in done_ids]
+    parts = [x for x in parts if x.project_id not in done_ids]
+    counts = {"wait": sum(1 for x in parts if x.qty_to_issue > 0), "given": sum(1 for x in parts if x.qty_issued > 0),
+              "arch": len(arch)}
+    rows = (arch if f == "arch" else
+            [x for x in parts if (f == "wait" and x.qty_to_issue > 0) or (f == "given" and x.qty_issued > 0)])
     groups = {}
     for x in parts:
         if x.qty_to_issue > 0:
@@ -1949,7 +1959,7 @@ def iss():
     cfields = custom_fields("iss")
     # 02.12.2026: заказаны снабжением, мастер ещё не отправил на ВК — первый шаг мастера в цепочке
     to_send = [x for x in q.order_by(Project.number, Part.id).all()
-               if x.project.release is not None and x.order and x.dispatch is None]
+               if x.project.release is not None and x.order and x.dispatch is None and x.project_id not in done_ids]
     send_groups = {}
     for x in to_send:
         send_groups.setdefault(x.project_id, [x.project, []])[1].append(x)

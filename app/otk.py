@@ -394,6 +394,24 @@ def check_label(chk) -> str:
 
 # ---------------------------------------------------------------- экраны
 
+def awaiting_count() -> int:
+    """Цифра у пункта меню «Журнал предъявления» (04.12.2026): предъявлено, заключения ОТК ещё нет — только по
+    действующим изделиям, которые пользователь видит (раньше считались и архив, и чужие изделия: 238 при пустом журнале)."""
+    from .itp import sees_project
+    from .qsp_migrate import completed_project_ids
+
+    done = completed_project_ids()
+    seen, n = {}, 0
+    q = OtkEntry.query.filter(OtkEntry.presented_at.isnot(None), OtkEntry.qc_at.is_(None))
+    for e in q.all():
+        project = e.component.product.project
+        if done is not None and project.id in done:
+            continue
+        if seen.setdefault(project.id, sees_project(current_user, project)):
+            n += 1
+    return n
+
+
 def _visible_entries(project_id=None, archive=None) -> list:
     """Строки журнала по изделиям, которые пользователь видит. archive: None — все; False — только действующие части
     проектов; True — только завершённые (архив). Решение владельца 24.11.2026: по умолчанию — действующие."""

@@ -5,7 +5,11 @@
 {% block ctx %}{% endblock %}
 {% block content %}
 {% if not project %}
-<div class="ord-head"><h1>Лазер: детали (DXF)</h1></div>
+<div class="ord-head"><h1>Лазер: детали (DXF)</h1>
+  <div class="seg small">
+    <a class="fl{{ ' on' if not show_done }}" href="{{ url_for('prod.laser_parts') }}">Действующие</a>
+    <a class="fl{{ ' on' if show_done }}" href="{{ url_for('prod.laser_parts', done=1) }}">Архив ({{ n_done }})</a>
+  </div></div>
 {% for p, n in parts %}
 <section class="ocard">
   <div class="ocard-top">
@@ -19,7 +23,7 @@
   </div>
 </section>
 {% else %}
-<div class="tw"><div class="empty">Нет запущенных частей проектов с работой ЛР.</div></div>
+<div class="tw"><div class="empty">{% if show_done %}В архиве нет частей проектов с работой ЛР.{% else %}Нет действующих запущенных частей проектов с работой ЛР.{% endif %}</div></div>
 {% endfor %}
 
 {% else %}
