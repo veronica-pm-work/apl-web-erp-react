@@ -1479,7 +1479,7 @@ def view(itp_id):
         extra["milestones"] = MILESTONES
         extra["dates"] = [{"p": p, "plans": plans_of(p), "facts": facts(p)} for p in i.projects]
         extra["can_plan"] = can(current_user, "plan")
-        extra["edit_dates"] = extra["can_plan"] and can_edit("plan", "dates")  # даты — прямо во вкладке (25.11.2026)
+        extra["edit_dates"] = extra["can_plan"] and can_edit("plan", "dates") and not i.closed_at  # даты — прямо во вкладке (25.11.2026)
         from .planning import can_mark_stage
 
         extra["can_stage"] = can_mark_stage(current_user)

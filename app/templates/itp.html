@@ -56,7 +56,7 @@
       <a class="btn" href="{{ url_for('itp.view', itp_id=itp.id, tab='team') }}">Назначить в «Команде»</a>{% endif %}
     {% if routes|selectattr('svar')|selectattr('svar.user_id', 'equalto', current_user.id)|rejectattr('wps')|list %}
       <a class="btn" href="{{ url_for('itp.view', itp_id=itp.id, tab='routes') }}">Журнал WPS — изделия</a>{% endif %}
-    {% if can_compose and c.total == 0 and not is_not_needed %}
+    {% if can_compose and c.total == 0 and not is_not_needed and not itp.closed_at %}
       <a class="btn sec" href="{{ url_for('itp.view', itp_id=itp.id, tab='plan') }}">Заполнить ITP</a>{% endif %}
 {% endset %}
 {% set rare %}

@@ -285,3 +285,11 @@ input[type=file]::file-selector-button{font:inherit;font-size:13px;font-weight:6
   padding:6px 12px;border-radius:var(--radius);border:1px solid var(--bd);background:var(--bg);color:var(--pr)}
 input[type=file]::file-selector-button:hover{background:var(--hv);border-color:var(--pr)}
 input[type=file]:focus-visible{outline:2px solid var(--pr);outline-offset:2px}
+
+/* ===== компактнее (04.12.2026): без нижней полосы прокрутки в «Плановых датах», вкладки заказа переносятся строками ===== */
+.itp-tabs{display:flex;flex-wrap:wrap;overflow:visible;width:100%;border-radius:12px;box-sizing:border-box}
+.tw.scroll{overflow-x:visible}
+.tw.scroll table.lz.sheet{width:100%}
+.tw.scroll table.lz.sheet th{white-space:normal;font-size:12px;line-height:1.25;padding:8px 6px}
+.tw.scroll table.lz.sheet td{padding:8px 6px}
+.tw.scroll table.lz.sheet input[type=date]{width:118px;padding:4px 6px;font-size:12px}

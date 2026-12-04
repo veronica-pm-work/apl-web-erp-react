@@ -60,3 +60,9 @@ def test_charts_stages_text(app):
     src = (ROOT / "app/templates/_charts_body.html").read_text(encoding="utf-8")
     assert "без плановой даты" in src.lower() or "Без плановой даты" in src
     assert "не требуется" in src and "больше всего осталось" in src
+
+
+def test_closed_order_has_no_edit_controls_in_template():
+    src = (ROOT / "app/templates/itp.html").read_text(encoding="utf-8")
+    assert "not is_not_needed and not itp.closed_at" in src  # «Заполнить ITP» у закрытого заказа скрыта
+    assert "and not i.closed_at" in (ROOT / "app/itp.py").read_text(encoding="utf-8")  # плановые даты — только просмотр
